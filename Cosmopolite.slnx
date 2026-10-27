@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Cosmopolite.Api.Tests/Cosmopolite.Api.Tests.csproj" />
+  <Project Path="Cosmopolite.Api/Cosmopolite.Api.csproj" />
+</Solution>

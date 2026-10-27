@@ -1,0 +1,42 @@
+@Cosmopolite.Api_HostAddress = http://localhost:5297
+@host = https://localhost:7061
+@userId = 26ce057b-8fe9-4907-b1f3-580d0d1641e0
+@email = pin-test@example.com
+
+### TEST 1 — Register
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "sessiontest5@example.com",
+  "password": "BezpieczneHaslo123",
+  "displayName": "Testowe"
+}
+
+### 
+POST {{host}}/api/auth/confirm-email
+Content-Type: application/json
+
+{
+    "verificationToken": "A81B9C7C3B699182C3C5F073DA4D3F2A80C2F56D1EDD574AA318F9C0ED9B090D",
+    "code": "540555"
+}
+
+###
+POST {{host}}/api/auth/resend-confirmation
+Content-Type: application/json
+
+{
+  "verificationToken": "A81B9C7C3B699182C3C5F073DA4D3F2A80C2F56D1EDD574AA318F9C0ED9B090D"
+}
+###
+EAD26962F70FD5CE82ACA0443F44AE7FC4438F2EB57F3C3C3686BA490AD4A144
+
+###
+POST {{host}}/api/auth/resume-verification
+Content-Type: application/json
+
+{
+  "email": "sessiontest5@example.com",
+  "password": "BezpieczneHaslo123"
+}
