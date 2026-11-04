@@ -17,7 +17,11 @@ public class AppDbContext
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    
     public DbSet<EmailVerificationSession> EmailVerificationSessions => Set<EmailVerificationSession>();
+
+    public DbSet<RegistrationRecoveryToken> RegistrationRecoveryTokens => Set<RegistrationRecoveryToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -43,6 +47,39 @@ public class AppDbContext
                 .HasForeignKey<UserProfile>(x => x.UserId);
         });
 
+        builder.Entity<UserSession>(entity =>
+        {
+            entity.ToTable("UserSessions");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.DeviceName)
+                .IsRequired()
+                .HasMaxLength(120);
+            
+            entity.Property(x => x.Platform)
+                .IsRequired()
+                .HasMaxLength(120);
+            
+            entity.Property(x => x.OperatingSystem)
+                .HasMaxLength(120);
+
+            entity.Property(x => x.AppVersion)
+                .HasMaxLength(32);
+
+            entity.HasIndex(x => new
+            {
+                x.UserId,
+                x.RevokedAtUtc,
+                x.ExpiresAtUtc
+            });
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        
         // RefreshTokens
         builder.Entity<RefreshToken>(entity =>
         {
@@ -92,6 +129,33 @@ public class AppDbContext
             
             entity.HasOne(x => x.User)
                 .WithMany(x => x.EmailVerificationSessions)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RegistrationRecoveryToken>(entity =>
+        {
+            entity.ToTable("RegistrationRecoveryTokens");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.TokenHash)
+                .IsRequired()
+                .HasMaxLength(64)
+                .IsFixedLength();
+
+            entity.HasIndex(x => x.TokenHash)
+                .IsUnique();
+
+            entity.HasIndex(x => new
+            {
+                x.UserId,
+                x.RevokedAtUtc,
+                x.ExpiresAtUtc
+            });
+
+            entity.HasOne(x => x.User)
+                .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

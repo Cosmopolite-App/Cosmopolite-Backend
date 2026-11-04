@@ -77,12 +77,24 @@ public sealed class MailpitTests
                 displayName = "Test Explorer"
             });
 
-        Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, registration.StatusCode);
 
-        var data = await registration.Content
-            .ReadFromJsonAsync<RegisterResponse>();
+        // Uzyskujemy sesję weryfikacyjną,
+        // potwierdzając znajomość hasła.
+        using var resume = await client.PostAsJsonAsync(
+            "/api/auth/resume-verification",
+            new
+            {
+                email,
+                password = "TestPassword123!"
+            });
 
-        Assert.NotNull(data);
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+
+        var session = await resume.Content
+            .ReadFromJsonAsync<ResumeVerificationResponse>();
+
+        Assert.NotNull(session);
 
         // 6. Odczytaj e-mail przechwycony przez Mailpit.
         using var mailClient = new HttpClient
@@ -107,7 +119,7 @@ public sealed class MailpitTests
             "/api/auth/confirm-email",
             new
             {
-                verificationToken = data.VerificationToken,
+                verificationToken = session.VerificationToken,
                 code = pin
             });
 

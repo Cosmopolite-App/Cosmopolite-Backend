@@ -105,7 +105,7 @@ namespace Cosmopolite.Api.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
-            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.EmailVerificationSessions", b =>
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.EmailVerificationSession", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -181,6 +181,43 @@ namespace Cosmopolite.Api.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.RegistrationRecoveryToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "RevokedAtUtc", "ExpiresAtUtc");
+
+                    b.ToTable("RegistrationRecoveryTokens", (string)null);
+                });
+
             modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.UserProfile", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -216,6 +253,55 @@ namespace Cosmopolite.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("UserProfiles");
+                });
+
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("AppVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("LastActivityAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("LastLoginAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("OperatingSystem")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "RevokedAtUtc", "ExpiresAtUtc");
+
+                    b.ToTable("UserSessions", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -351,7 +437,7 @@ namespace Cosmopolite.Api.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.EmailVerificationSessions", b =>
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.EmailVerificationSession", b =>
                 {
                     b.HasOne("Cosmopolite.Api.Models.Accounts.ApplicationUser", "User")
                         .WithMany("EmailVerificationSessions")
@@ -373,11 +459,33 @@ namespace Cosmopolite.Api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.RegistrationRecoveryToken", b =>
+                {
+                    b.HasOne("Cosmopolite.Api.Models.Accounts.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.UserProfile", b =>
                 {
                     b.HasOne("Cosmopolite.Api.Models.Accounts.ApplicationUser", "User")
                         .WithOne("Profile")
                         .HasForeignKey("Cosmopolite.Api.Models.Accounts.UserProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cosmopolite.Api.Models.Accounts.UserSession", b =>
+                {
+                    b.HasOne("Cosmopolite.Api.Models.Accounts.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

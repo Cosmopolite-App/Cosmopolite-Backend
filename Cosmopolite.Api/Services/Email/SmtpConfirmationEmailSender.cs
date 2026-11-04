@@ -1,26 +1,27 @@
 using MailKit.Security;
 using MimeKit;
-using Microsoft.Extensions.Configuration;
 using SmtpClient = MailKit.Net.Smtp.SmtpClient;
+using System.Net;
+using Cosmopolite.Api;
+using Microsoft.Extensions.Localization;
+using System.Globalization;
 
 namespace Cosmopolite.Api.Services.Email;
 
 public sealed class SmtpConfirmationEmailSender
 {
     private readonly IConfiguration _configuration;
+    private readonly IStringLocalizer<EmailMessages> _texts;
 
-    public SmtpConfirmationEmailSender(IConfiguration configuration)
+    public SmtpConfirmationEmailSender(IConfiguration configuration, IStringLocalizer<EmailMessages> texts)
     {
         _configuration = configuration;
+        _texts = texts;
     }
 
     public async Task SendAsync(string email, Guid userId, string code, CancellationToken cancellationToken)
     {
         var smtp = _configuration.GetSection("Smtp");
-        
-        var host = smtp["Host"] ?? throw new InvalidOperationException("No SMTP host configured.");
-        
-        var port = smtp.GetValue<int>("Port");
         
         var fromEmail = smtp["FromEmail"] ?? throw new InvalidOperationException("No SMTP FromEmail configured.");
         
@@ -30,7 +31,7 @@ public sealed class SmtpConfirmationEmailSender
         
         message.To.Add(MailboxAddress.Parse(email));
         
-        message.Subject = "Cosmopolite - e-mail address confirmation";
+        message.Subject = _texts["Verification.Subject"].Value;
         
         
         var displayCode = code.Length == 6
@@ -38,12 +39,22 @@ public sealed class SmtpConfirmationEmailSender
             : code;
 
         var safeCode = System.Net.WebUtility.HtmlEncode(displayCode);
+        
+        var tagline = _texts["Brand.Tagline"].Value;
+        var title = _texts["Verification.Title"].Value;
+        var description = _texts["Verification.Description"].Value;
+        var codeLabel = _texts["Verification.CodeLabel"].Value;
+        var codeText = _texts["Verification.CodeText", code].Value;
+        var ignoreMessage = _texts["Verification.Ignore"].Value;
+
+        var htmlLanguage = CultureInfo.CurrentUICulture.Name;
+        
 
         var body = new BodyBuilder
         {
             HtmlBody = $"""
                 <!DOCTYPE html>
-                <html lang="en">
+                <html lang="{htmlLanguage}">
                 <head>
                     <meta charset="UTF-8">
                     <meta name="viewport"
@@ -81,7 +92,7 @@ public sealed class SmtpConfirmationEmailSender
                                 <p style="
                                     color:#567C68;
                                     font-size:15px;">
-                                    Make the world your story.
+                                    {WebUtility.HtmlEncode(tagline)}
                                 </p>
 
                                 <div style="
@@ -93,15 +104,14 @@ public sealed class SmtpConfirmationEmailSender
                                 <h2 style="
                                     color:#193D35;
                                     font-size:25px;">
-                                    Your journey starts here.
+                                    {WebUtility.HtmlEncode(title)}
                                 </h2>
 
                                 <p style="
                                     color:#567C68;
                                     font-size:15px;
                                     line-height:1.8;">
-                                    Verify your email address
-                                    to begin your journey.
+                                    {WebUtility.HtmlEncode(description)}
                                 </p>
 
                                 <div style="
@@ -114,7 +124,7 @@ public sealed class SmtpConfirmationEmailSender
                                         color:#567C68;
                                         font-size:11px;
                                         letter-spacing:2px;">
-                                        YOUR VERIFICATION CODE
+                                        {WebUtility.HtmlEncode(codeLabel)}
                                     </p>
 
                                     <p style="
@@ -130,8 +140,7 @@ public sealed class SmtpConfirmationEmailSender
                                     color:#567C68;
                                     font-size:12px;
                                     line-height:1.7;">
-                                    If you didn't create an account,
-                                    you can safely ignore this email.
+                                    {WebUtility.HtmlEncode(ignoreMessage)}
                                 </p>
                             </td>
                         </tr>
@@ -150,24 +159,168 @@ public sealed class SmtpConfirmationEmailSender
 
             TextBody = $"""
                 cosmopolite.
-                Make the world your story.
+                {tagline}
 
-                Your verification code: {code}
+                {codeText}
 
-                If you didn't create an account,
-                you can safely ignore this email.
+                {ignoreMessage}
                 """
         };
 
         message.Body = body.ToMessageBody();
 
+        await SendMessageAsync(message, cancellationToken);
+    }
+    
+    public async Task SendRegistrationRecoveryAsync(
+        string email,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        var recoveryUrl = _configuration[
+            "RegistrationRecovery:Url"
+        ] ?? throw new InvalidOperationException(
+            "Registration recovery URL is not configured.");
+
+        if (!Uri.TryCreate(
+                recoveryUrl,
+                UriKind.Absolute,
+                out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !string.IsNullOrEmpty(uri.Query) ||
+            !string.IsNullOrEmpty(uri.Fragment))
+        {
+            throw new InvalidOperationException("Registration recovery URL must be an HTTPS URL without query or fragment.");
+        }
+
+        var link = $"{uri.AbsoluteUri}?token={Uri.EscapeDataString(token)}";
+        var safeLink = WebUtility.HtmlEncode(link);
         
+        
+        var subject = _texts["Recovery.Subject"].Value;
+
+        var heading = _texts["Recovery.Title"].Value;
+
+        var description = _texts["Recovery.Description"].Value;
+
+        var explanation = _texts["Recovery.Explanation"].Value;
+
+        var linkText = _texts["Recovery.Button"].Value;
+
+        var footer = _texts["Recovery.Footer"].Value;
+
+        var smtp = _configuration.GetSection("Smtp");
+
+        var fromEmail = smtp["FromEmail"]
+            ?? throw new InvalidOperationException(
+                "No SMTP FromEmail configured.");
+
+        var message = new MimeMessage();
+
+        message.From.Add(new MailboxAddress(
+            smtp["FromName"] ?? "Cosmopolite",
+            fromEmail));
+
+        message.To.Add(MailboxAddress.Parse(email));
+        message.Subject = subject;
+
+        var body = new BodyBuilder
+        {
+            TextBody = $"""
+                cosmopolite.
+
+                {heading}
+
+                {description}
+
+                {explanation}
+
+                {linkText}:
+                {link}
+
+                {footer}
+                """,
+
+            HtmlBody = $"""
+                <!DOCTYPE html>
+                <html lang="{CultureInfo.CurrentUICulture.Name}">
+                <head>
+                    <meta charset="UTF-8">
+                </head>
+                <body style="font-family:Arial,sans-serif;
+                             background:#F6F3EB;
+                             padding:32px 16px;">
+
+                    <main style="max-width:520px;
+                                 margin:auto;
+                                 background:white;
+                                 padding:36px;
+                                 border-radius:18px;">
+
+                        <h1 style="color:#193D35;">
+                            cosmopolite.
+                        </h1>
+
+                        <h2 style="color:#193D35;">
+                            {WebUtility.HtmlEncode(heading)}
+                        </h2>
+
+                        <p>{WebUtility.HtmlEncode(description)}</p>
+
+                        <p>{WebUtility.HtmlEncode(explanation)}</p>
+
+                        <p style="margin:32px 0;">
+                            <a href="{safeLink}"
+                               style="background:#193D35;
+                                      color:white;
+                                      padding:14px 24px;
+                                      border-radius:8px;
+                                      text-decoration:none;">
+                                {WebUtility.HtmlEncode(linkText)}
+                            </a>
+                        </p>
+
+                        <p style="font-size:12px;color:#567C68;">
+                            {WebUtility.HtmlEncode(footer)}
+                        </p>
+
+                    </main>
+                </body>
+                </html>
+                """
+        };
+
+        message.Body = body.ToMessageBody();
+
+        await SendMessageAsync(message, cancellationToken);
+    }
+    
+    private async Task SendMessageAsync(
+        MimeMessage message,
+        CancellationToken cancellationToken)
+    {
+        var smtp = _configuration.GetSection("Smtp");
+
+        var host = smtp["Host"]
+                   ?? throw new InvalidOperationException(
+                       "No SMTP host configured.");
+
+        var port = smtp.GetValue<int>("Port");
+
         using var client = new SmtpClient();
         
-        await client.ConnectAsync(host, port, SecureSocketOptions.None, cancellationToken);
-        
-        await client.SendAsync(message, cancellationToken);
-        
-        await client.DisconnectAsync(true, cancellationToken);
+        await client.ConnectAsync(
+            host,
+            port,
+            SecureSocketOptions.None,
+            cancellationToken);
+
+        await client.SendAsync(
+            message,
+            cancellationToken);
+
+        await client.DisconnectAsync(
+            true,
+            cancellationToken);
     }
 }

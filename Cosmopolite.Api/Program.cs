@@ -2,13 +2,41 @@ using Cosmopolite.Api.Data;
 using Cosmopolite.Api.Models.Accounts;
 using Cosmopolite.Api.Services.Email;
 using Cosmopolite.Api.Services.Auth;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Localization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddLocalization(options =>
+{
+    options.ResourcesPath = "Resources";
+});
+
+builder.Services.Configure<RequestLocalizationOptions>(options =>
+{
+    var supportedLanguages = new[]
+    {
+        "en",
+        "pl",
+        "es",
+        "pt-BR"
+    };
+
+    options.SetDefaultCulture("en");
+
+    options.AddSupportedCultures(supportedLanguages);
+    options.AddSupportedUICultures(supportedLanguages);
+
+    options.RequestCultureProviders.Clear();
+    
+    options.RequestCultureProviders.Add(new AcceptLanguageHeaderRequestCultureProvider());
+});
 builder.Services.AddOpenApi();
 
 var connectionString = builder.Configuration
@@ -44,13 +72,134 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
 .AddEntityFrameworkStores<AppDbContext>()
 .AddDefaultTokenProviders();
 
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme =
+        IdentityConstants.BearerScheme;
+
+    options.DefaultChallengeScheme =
+        IdentityConstants.BearerScheme;
+
+    options.DefaultForbidScheme =
+        IdentityConstants.BearerScheme;
+})
+.AddBearerToken(IdentityConstants.BearerScheme, options =>
+{
+    options.BearerTokenExpiration =
+        TimeSpan.FromMinutes(15);
+
+    options.RefreshTokenExpiration =
+        TimeSpan.FromDays(30);
+
+    options.Events = new BearerTokenEvents
+    {
+        OnMessageReceived = async context =>
+        {
+            var authorization = context.Request
+                .Headers.Authorization.ToString();
+
+            if (!authorization.StartsWith(
+                    "Bearer ",
+                    StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var rawToken =
+                authorization["Bearer ".Length..];
+
+            var ticket = context.Options
+                .BearerTokenProtector
+                .Unprotect(rawToken);
+            
+            if (ticket?.Properties.ExpiresUtc
+                    is not { } expiresAtUtc ||
+                expiresAtUtc <= DateTimeOffset.UtcNow)
+            {
+                return;
+            }
+
+            var principal = ticket.Principal;
+
+            var services =
+                context.HttpContext.RequestServices;
+
+            var identityOptions = services
+                .GetRequiredService<IOptions<IdentityOptions>>()
+                .Value;
+
+            var userIdValue = principal.FindFirst(
+                identityOptions.ClaimsIdentity
+                    .UserIdClaimType)?.Value;
+
+            var securityStamp = principal.FindFirst(
+                identityOptions.ClaimsIdentity
+                    .SecurityStampClaimType)?.Value;
+
+            var sessionIdValue = principal.FindFirst(
+                "cosmopolite:session_id")?.Value;
+            
+            if (!Guid.TryParse(
+                    userIdValue, out var userId) ||
+                !Guid.TryParse(
+                    sessionIdValue, out var sessionId) ||
+                string.IsNullOrWhiteSpace(securityStamp))
+            {
+                context.Fail("Invalid session.");
+                return;
+            }
+
+            var db = services
+                .GetRequiredService<AppDbContext>();
+
+            var now = DateTime.UtcNow;
+
+            var sessionIsActive = await db.UserSessions
+                .AsNoTracking()
+                .AnyAsync(session =>
+                    session.Id == sessionId &&
+                    session.UserId == userId &&
+                    session.RevokedAtUtc == null &&
+                    session.ExpiresAtUtc > now &&
+                    session.User.DeletedAtUtc == null &&
+                    session.User.EmailConfirmed &&
+                    session.User.SecurityStamp ==
+                        securityStamp,
+                    context.HttpContext.RequestAborted);
+
+            if (!sessionIsActive)
+            {
+                context.Fail("Session unavailable.");
+            }
+        }
+    };
+});
 builder.Services.AddAuthorization();
 builder.Services.AddTransient<SmtpConfirmationEmailSender>();
 builder.Services.AddSingleton<EmailVerificationTokenService>();
+builder.Services.AddSingleton<RegistrationRecoveryTokenService>();
+builder.Services.AddScoped<RegistrationRecoveryService>();
+builder.Services.AddScoped<UnconfirmedAccountCleanupService>();
+builder.Services.AddScoped<SessionTokenService>();
+
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddHostedService<UnconfirmedAccountCleanupWorker>();
+}
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+    options.AddPolicy("auth-login", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    
     options.AddPolicy("auth-register", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
@@ -93,6 +242,27 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+
+    options.AddPolicy("auth-recovery", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("auth-refresh", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 var app = builder.Build();
@@ -103,6 +273,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseRequestLocalization();
 
 app.UseRouting();
 app.UseRateLimiter();

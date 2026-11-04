@@ -35,12 +35,20 @@ public sealed class AuthSecurityBatchTests
                 BaseAddress = new Uri("https://localhost")
             });
     }
+    
+    private sealed record TestRegistration(
+        Guid UserId,
+        string VerificationToken
+    );
 
-    private static async Task<(RegisterResponse Data, string Email)>
-        RegisterAsync(HttpClient client)
+    private static async Task<(TestRegistration Data, string Email)>
+        RegisterAsync(
+            CosmopoliteTestFactory factory,
+            HttpClient client)
     {
         var email = $"batch-{Guid.NewGuid():N}@example.com";
 
+        // 1. Standardowa rejestracja.
         using var response = await client.PostAsJsonAsync(
             "/api/auth/register",
             new
@@ -51,13 +59,51 @@ public sealed class AuthSecurityBatchTests
             });
 
         Assert.Equal(
-            HttpStatusCode.Created,
+            HttpStatusCode.Accepted,
             response.StatusCode);
 
-        var data = await response.Content
-            .ReadFromJsonAsync<RegisterResponse>();
+        // 2. Pobieramy identyfikator utworzonego konta
+        // z testowej bazy danych.
+        Guid userId;
 
-        return (Assert.IsType<RegisterResponse>(data), email);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider
+                .GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByEmailAsync(email);
+
+            Assert.NotNull(user);
+
+            userId = user.Id;
+        }
+
+        // 3. Wznawiamy sesję, aby uzyskać VerificationToken.
+        using var resume = await client.PostAsJsonAsync(
+            "/api/auth/resume-verification",
+            new
+            {
+                email,
+                password = Password
+            });
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            resume.StatusCode);
+
+        var session = await resume.Content
+            .ReadFromJsonAsync<ResumeVerificationResponse>();
+
+        Assert.NotNull(session);
+
+        // 4. Zwracamy dane potrzebne do testów.
+        return (
+            new TestRegistration(
+                userId,
+                session.VerificationToken
+            ),
+            email
+        );
     }
 
     private static async Task<string> GetPinAsync(
@@ -182,7 +228,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
 
         var validPin = await GetPinAsync(
             factory, account.UserId);
@@ -235,14 +281,17 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
 
+        using var attemptsFactory = _environment.NewFactory();
+        using var attemptsClient = NewClient(attemptsFactory);
+        
         for (var i = 0; i < 5; i++)
         {
             Assert.Equal(
                 HttpStatusCode.Unauthorized,
                 await ResumeStatusAsync(
-                    client,
+                    attemptsClient,
                     email,
                     "IncorrectPassword123!"));
         }
@@ -266,8 +315,11 @@ public sealed class AuthSecurityBatchTests
         var sessions = await GetSessionsAsync(
             factory, account.UserId);
 
-        Assert.Single(sessions);
-        Assert.Null(sessions[0].RevokedAtUtc);
+        Assert.Equal(2, sessions.Count);
+
+        Assert.Single(sessions.Where(s => s.RevokedAtUtc is null));
+        
+        Assert.Single(sessions.Where(s => s.RevokedAtUtc is not null));
     }
 
     // TEST 3
@@ -277,7 +329,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
 
         // Symulacja istniejących prób PIN-u i resend.
         using (var scope = factory.Services.CreateScope())
@@ -311,8 +363,11 @@ public sealed class AuthSecurityBatchTests
         var sessions = await GetSessionsAsync(
             factory, account.UserId);
 
-        Assert.Equal(2, sessions.Count);
+        Assert.Equal(3, sessions.Count);
+        
         Assert.Single(sessions.Where(s => s.RevokedAtUtc is null));
+        
+        Assert.Equal(2, sessions.Count(s => s.RevokedAtUtc is not null));
 
         var user = await GetUserAsync(factory, account.UserId);
 
@@ -337,7 +392,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         Assert.Equal(
@@ -354,8 +409,9 @@ public sealed class AuthSecurityBatchTests
         var sessions = await GetSessionsAsync(
             factory, account.UserId);
 
-        Assert.Single(sessions);
-        Assert.NotNull(sessions[0].RevokedAtUtc);
+        Assert.Equal(2, sessions.Count);
+        
+        Assert.All(sessions, session => Assert.NotNull(session.RevokedAtUtc));
     }
 
     // TEST 5
@@ -365,7 +421,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
 
         for (var i = 0; i < 3; i++)
         {
@@ -407,7 +463,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
 
         var unknownToken = Convert.ToHexString(
             RandomNumberGenerator.GetBytes(32));
@@ -473,7 +529,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         // Dwa żądania uruchomione jednocześnie.
@@ -505,7 +561,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         var wrongPin = WrongPin(pin);
@@ -535,7 +591,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
 
         var results = await Task.WhenAll(
             ResumeSuccessAsync(client, email),
@@ -549,14 +605,14 @@ public sealed class AuthSecurityBatchTests
             factory, account.UserId);
 
         // Pierwotna sesja + dwa wznowienia.
-        Assert.Equal(3, sessions.Count);
+        Assert.Equal(4, sessions.Count);
 
         // Tylko ostatnia sesja może pozostać aktywna.
         Assert.Single(
             sessions.Where(s => s.RevokedAtUtc is null));
 
         Assert.Equal(
-            2,
+            3,
             sessions.Count(s => s.RevokedAtUtc is not null));
 
         var user = await GetUserAsync(factory, account.UserId);
@@ -571,7 +627,7 @@ public sealed class AuthSecurityBatchTests
         using var factory = _environment.NewFactory();
         using var client = NewClient(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
 
         var results = await Task.WhenAll(
             ResendAsync(client, account.VerificationToken),

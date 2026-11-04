@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Cosmopolite.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+51689d377cff3bf205b16b5b217f6943600e8f63")]
 [assembly: System.Reflection.AssemblyProductAttribute("Cosmopolite.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Cosmopolite.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

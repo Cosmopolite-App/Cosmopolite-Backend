@@ -18,6 +18,17 @@
         },
         "runtime": {
           "Cosmopolite.Api.dll": {}
+        },
+        "resources": {
+          "es/Cosmopolite.Api.resources.dll": {
+            "locale": "es"
+          },
+          "pl/Cosmopolite.Api.resources.dll": {
+            "locale": "pl"
+          },
+          "pt-BR/Cosmopolite.Api.resources.dll": {
+            "locale": "pt-BR"
+          }
         }
       },
       "BouncyCastle.Cryptography/2.7.0": {

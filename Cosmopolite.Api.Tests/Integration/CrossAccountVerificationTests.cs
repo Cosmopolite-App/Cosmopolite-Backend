@@ -65,9 +65,12 @@ public sealed class CrossAccountVerificationTests
         await db.Database.MigrateAsync();
 
         // Funkcja pomocnicza do rejestracji.
-        async Task<RegisterResponse> RegisterAsync(string email)
+        
+        async Task<(Guid UserId, string VerificationToken)> RegisterAsync(
+            string email)
         {
-            var response = await client.PostAsJsonAsync(
+            // Rejestracja nowego użytkownika.
+            using var response = await client.PostAsJsonAsync(
                 "/api/auth/register",
                 new
                 {
@@ -77,13 +80,33 @@ public sealed class CrossAccountVerificationTests
                 });
 
             Assert.Equal(
-                HttpStatusCode.Created,
+                HttpStatusCode.Accepted,
                 response.StatusCode);
 
-            var data = await response.Content
-                .ReadFromJsonAsync<RegisterResponse>();
+            // Identyfikator odczytujemy z testowej bazy.
+            var user = await userManager.FindByEmailAsync(email);
 
-            return Assert.IsType<RegisterResponse>(data);
+            Assert.NotNull(user);
+
+            // Wznawiamy weryfikację, żeby uzyskać token sesji.
+            using var resumeResponse = await client.PostAsJsonAsync(
+                "/api/auth/resume-verification",
+                new
+                {
+                    email,
+                    password = "TestPassword123!"
+                });
+
+            Assert.Equal(
+                HttpStatusCode.OK,
+                resumeResponse.StatusCode);
+
+            var resumed = await resumeResponse.Content
+                .ReadFromJsonAsync<ResumeVerificationResponse>();
+
+            Assert.NotNull(resumed);
+
+            return (user.Id, resumed.VerificationToken);
         }
 
         // 1. Zarejestruj dwóch różnych użytkowników.
@@ -213,7 +236,7 @@ public sealed class CrossAccountVerificationTests
                 s.UserId == accountB.UserId)
             .ToListAsync();
 
-        Assert.Equal(2, sessions.Count);
+        Assert.Equal(4, sessions.Count);
 
         Assert.All(
             sessions,

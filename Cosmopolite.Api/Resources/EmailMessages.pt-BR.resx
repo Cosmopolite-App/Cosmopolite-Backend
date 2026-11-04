@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<root>
+    <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+        <xsd:element name="root" msdata:IsDataSet="true">
+            
+        </xsd:element>
+    </xsd:schema>
+    <resheader name="resmimetype">
+        <value>text/microsoft-resx</value>
+    </resheader>
+    <resheader name="version">
+        <value>1.3</value>
+    </resheader>
+    <resheader name="reader">
+        <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+    </resheader>
+    <resheader name="writer">
+        <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+    </resheader>
+
+    <!-- BRAND -->
+    <data name="Brand.Tagline" xml:space="preserve">
+        <value>Faça do mundo a sua história.</value>
+    </data>
+
+    <!-- EMAIL VERIFICATION -->
+    <data name="Verification.Subject" xml:space="preserve">
+        <value>Cosmopolite - confirme seu e-mail</value>
+    </data>
+
+    <data name="Verification.Title" xml:space="preserve">
+        <value>Sua jornada começa aqui.</value>
+    </data>
+
+    <data name="Verification.Description" xml:space="preserve">
+        <value>Confirme seu e-mail para começar sua jornada.</value>
+    </data>
+
+    <data name="Verification.CodeLabel" xml:space="preserve">
+        <value>SEU CÓDIGO DE VERIFICAÇÃO</value>
+    </data>
+
+    <data name="Verification.CodeText" xml:space="preserve">
+        <value>Seu código de verificação: {0}</value>
+    </data>
+
+    <data name="Verification.Ignore" xml:space="preserve">
+        <value>Se você não criou uma conta, pode ignorar este e-mail.</value>
+    </data>
+
+    <!-- REGISTRATION RECOVERY -->
+    <data name="Recovery.Subject" xml:space="preserve">
+        <value>Cosmopolite — conclua seu cadastro</value>
+    </data>
+
+    <data name="Recovery.Title" xml:space="preserve">
+        <value>Vamos recomeçar sua jornada.</value>
+    </data>
+
+    <data name="Recovery.Description" xml:space="preserve">
+        <value>Um cadastro já foi iniciado com este endereço de e-mail, mas ainda não foi verificado.</value>
+    </data>
+
+    <data name="Recovery.Explanation" xml:space="preserve">
+        <value>Não se preocupe: nenhuma conta foi ativada com este e-mail. Você pode iniciar seu próprio cadastro usando o link abaixo.</value>
+    </data>
+
+    <data name="Recovery.Button" xml:space="preserve">
+        <value>Iniciar meu cadastro</value>
+    </data>
+
+    <data name="Recovery.Footer" xml:space="preserve">
+        <value>Este link é válido por uma hora. Se você não fez essa solicitação, pode ignorar este e-mail.</value>
+    </data>
+</root>

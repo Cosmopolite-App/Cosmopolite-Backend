@@ -76,18 +76,43 @@ public sealed class VerificationSessionSecurityTests
                 displayName = "Security Tester"
             });
 
+        
         Assert.Equal(
-            HttpStatusCode.Created,
+            HttpStatusCode.Accepted,
             registration.StatusCode);
 
-        var data = await registration.Content
-            .ReadFromJsonAsync<RegisterResponse>();
+// Pobieramy użytkownika z testowej MariaDB.
+        var user = await userManager.FindByEmailAsync(email);
 
-        Assert.NotNull(data);
+        Assert.NotNull(user);
 
-        // 5. Wygeneruj prawidłowy PIN przez Identity.
-        var user = await db.Users
-            .SingleAsync(u => u.Id == data.UserId);
+// Pobieramy nowy token sesji weryfikacyjnej.
+        using var resumeResponse = await client.PostAsJsonAsync(
+            "/api/auth/resume-verification",
+            new
+            {
+                email,
+                password = "TestPassword123!"
+            });
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            resumeResponse.StatusCode);
+
+        var resumed = await resumeResponse.Content
+            .ReadFromJsonAsync<ResumeVerificationResponse>();
+
+        Assert.NotNull(resumed);
+
+// Zachowujemy te same nazwy pól,
+// z których korzysta dalsza część testu.
+        var data = (
+            UserId: user.Id,
+            VerificationToken: resumed.VerificationToken
+        );
+
+// 5. Wygeneruj prawidłowy PIN przez Identity.
+
 
         var correctPin = await userManager
             .GenerateEmailConfirmationTokenAsync(user);
@@ -121,7 +146,7 @@ public sealed class VerificationSessionSecurityTests
         var expired = DateTime.UtcNow.AddMinutes(-1);
 
         var updated = await db.EmailVerificationSessions
-            .Where(s => s.UserId == data.UserId)
+            .Where(s => s.UserId == data.UserId && s.RevokedAtUtc == null)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(
                     s => s.ExpiresAtUtc,
@@ -136,7 +161,7 @@ public sealed class VerificationSessionSecurityTests
         var future = now.AddHours(1);
 
         updated = await db.EmailVerificationSessions
-            .Where(s => s.UserId == data.UserId)
+            .Where(s => s.UserId == data.UserId && s.RevokedAtUtc == null)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(s => s.ExpiresAtUtc, future)

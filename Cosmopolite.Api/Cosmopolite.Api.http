@@ -40,3 +40,240 @@ Content-Type: application/json
   "email": "sessiontest5@example.com",
   "password": "BezpieczneHaslo123"
 }
+
+### 🇬🇧 ENGLISH
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: en
+
+{
+  "email": "language-en-01@example.com",
+  "password": "Cosmopolite123!",
+  "displayName": "English Explorer"
+}
+
+
+### 🇵🇱 POLSKI
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: pl
+
+{
+  "email": "language-pl-01@example.com",
+  "password": "Cosmopolite123!",
+  "displayName": "Polski Podróżnik"
+}
+
+
+### 🇪🇸 ESPAÑOL
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: es
+
+{
+  "email": "language-es-01@example.com",
+  "password": "Cosmopolite123!",
+  "displayName": "Explorador Español"
+}
+
+
+### 🇧🇷 PORTUGUÊS (BRASIL)
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: pt-BR
+
+{
+  "email": "language-ptbr-01@example.com",
+  "password": "Cosmopolite123!",
+  "displayName": "Explorador Brasileiro"
+}
+
+### 1. Tworzymy niepotwierdzone konto
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: pt-BR
+
+{
+  "email": "test3112337@test.br",
+  "password": "Test123!",
+  "displayName": "TestWithLogin"
+}
+
+
+### 2. Prosimy o odzyskanie adresu
+POST {{host}}/api/auth/request-registration-recovery
+Content-Type: application/json
+Accept-Language: pl
+
+{
+  "email": "recovery-test-01@example.com"
+}
+
+
+### 3. Sprawdzamy nieistniejący adres
+POST {{host}}/api/auth/request-registration-recovery
+Content-Type: application/json
+Accept-Language: es
+
+{
+  "email": "nonexistent-recovery-01@example.com"
+}
+
+###
+E5EF482A7E021B558B19AB374DD3EFE32A35BADD5229A6FB41914023409995A4,
+226178B0A6BBEB0763D4D46DBD31AC9E32F27DE12746FA40F0DCFE812B7D5B11
+
+### Request recovery
+POST {{host}}/api/auth/request-registration-recovery
+Content-Type: application/json
+Accept-Language: pl
+
+{
+  "email": "recovery-final-01@example.com"
+}
+
+### Complete recovery
+POST {{host}}/api/auth/complete-registration-recovery
+Content-Type: application/json
+
+{
+  "token": "226178B0A6BBEB0763D4D46DBD31AC9E32F27DE12746FA40F0DCFE812B7D5B11",
+  "displayName": "Real Account Owner",
+  "newPassword": "NewSecurePassword123!"
+}
+
+### LOGIN — poprawne dane
+POST {{host}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "language-ptbr-01@example.com",
+  "password": "Cosmopolite123!"
+}
+
+
+
+### 1. REGISTER — utworzenie konta
+POST {{host}}/api/auth/register
+Content-Type: application/json
+Accept-Language: pt-BR
+
+{
+  "email": "test3112344@test.br",
+  "password": "Test123!DUPA",
+  "displayName": "JWT Tester"
+}
+
+### 2. RESUME — pobranie sesji weryfikacyjnej
+POST {{host}}/api/auth/resume-verification
+Content-Type: application/json
+
+{
+  "email": "test3112344@test.br",
+  "password": "Test123!DUPA"
+}
+
+### 3. CONFIRM EMAIL — potwierdzenie PIN-em
+POST {{host}}/api/auth/confirm-email
+Content-Type: application/json
+
+{
+  "verificationToken": "E709BAFDF42414A66D0A89C2BA76CE9A0B4AC902EDA855FC19E8710B734734FB",
+  "code": "825130"
+}
+
+### 4. LOGIN — test logowania Bearer
+POST {{host}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "test3112344@test.br",
+  "password": "Test123!DUPA",
+  "deviceName": "iPad Air",
+  "platform": "iOS",
+  "operatingSystem": "iPadOS 26",
+  "appVersion": "1.0.0"
+}
+
+### REFRESH — odnowienie sesji
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+Accept: application/json
+
+{
+  "refreshToken": "d5cabc0d1b6a454a91e686e86f00b51c.6C88FD3B174D7BCBB3A586468887746CAA6C619D2BF5B5E111D1818902F8BDF5"
+}
+
+### TEST 1 — ME bez tokenu
+GET https://localhost:7061/api/auth/me
+Accept: application/json
+
+### TEST 2 — ME z niepoprawnym tokenem
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer invalid-token-123
+Accept: application/json
+
+### TEST 3 — ME z poprawnym tokenem
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBUMPV4Q3S4NC2YEBmN0vVWwcJ43p-1-OkJBARLX9Pzz_b3X59KPSi3s4J377e98WkYWQCOXHSWKh2NrJAPNoiR28j3-DefSG7609Tjq_K3SU1u3lzNih2I1CEtkFm-P-l4N8LO2raNMVYsBXUqcRqGaMm5o-h70Qr69E2Mpj8p4zKwd3THZuLqB3qzFWRPOXDNbVPkQj0WYvCcFgZQz5mo9y3sqUWMIl4B_ETIEiSckdA705XR6m4Sub7HevEmVeZ3zbOuHbWka2Wg-ufggBxB8jyrBd_fE6-uUijwCYP7NB40k5PL19QdcyYuGEQli6huzfL1p2Aji2Ztguy6MT1NztbFTxGioAZcKbLI5-Hm7oQIFtSX284UHgCcnWZNRELTjfzD1WixYHfRrcLi4secnG2rzPOI7iNdWAImvqjGkfIvP5U3pG9fpTM1iAdlwl_diMi9nz4ZNI9Dret2fNy6wFR8oRTMgNbq3hLIQ3w1aSgfxQuzGRCEpWGBsbQHCbXe1dj_l1_VZ5ix5noCXU2XrMVRnBuXQAi6i1qH7LYhXFYvvud3pc0LJ8Z6JfFASIqiaS5_ZW9WYWZDVJdL3jFc7HsCWiUdC6AYSYjVm_M4UVMJxBdtR79b4wFrwzugYeujrYIoRk94_OM28klXNHcIyTJJKP9GW49F8mrZ-l7pt06F3ZDV4cuBloM-gsgMpMAw
+Accept: application/json
+
+### TEST 4 — REFRESH z niepoprawnym tokenem
+POST https://localhost:7061/api/auth/refresh
+Content-Type: application/json
+Accept: application/json
+
+{
+  "refreshToken": "invalid-refresh-token-123"
+}
+
+### TEST 5 — REFRESH z poprawnym tokenem
+POST https://localhost:7061/api/auth/refresh
+Content-Type: application/json
+Accept: application/json
+
+{
+  "refreshToken": "d5cabc0d1b6a454a91e686e86f00b51c.F1D4E8DB4FBF21C5CCDCE64742E4CF51F65DB9FAEDE76157262E49897B54BDA2"
+}
+
+### TEST 1 — LOGOUT
+POST https://localhost:7061/api/auth/logout
+Content-Type: application/json
+
+{
+  "refreshToken": "d5cabc0d1b6a454a91e686e86f00b51c.6C88FD3B174D7BCBB3A586468887746CAA6C619D2BF5B5E111D1818902F8BDF5"
+}
+
+
+### TEST 1 — ME z aktywnej sesji
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBWgcA8VDbVdy4xsourxwIYYmKxMNlcRGyISKwyNdWf1KEQB-uW9PoPY1Wstv7mHgiNC7Al6BMN897okSGakDnafWws6wQkPH3bp6b0vXXNsIgBnM4ELmn418ovXsu6N_2soffQy3pAiCeioaF_VN1C6sqd2qEX2WWapCepS9msVOim1lz3VUAHW6rw4Vd8kW8IknCFGiBrJemKqwVHCpE99ev0kc6hG4yBgcOJ39OL9hKW3ZiMhBp4QEiq9tlXATKHD6oP3_Nk__FKOoZMKysqSuh7lzcwX5aIM4Puh4gQHbHiJbuiAk9fuMzZtQozQH4F4Y2VeDqYIBDcdeaW6FXvyLlrltF3Q7Q7Il6rz4B1b9DkVVAmw0Eh_lvEol2CMKebOLlvJQkUB6h9n1kl0ALneF-DA8ZEDO9VMCNCYRpoZVMLvZJKdc0kwhUPxM9O1czdcs_uOqBD6VkSeIVqkQft_vCDNpdCB27nFXb1CD9J87bfmaHs6MgC1OIWQBUHOLsdEbwfj21nDCJwyVsi8udAClUDGnFR8mjyWXHWQHUHgfSX_VTtJg0cOF3fA1ixXMgl1qjats9p8Xq3cQDqUCMIgOf4u14ekLzvmWk9WNh1Ay9UvWCJcokDQ_i4wS6moQP1_ohuq69v7BR0jdwbiNjpqUGmtLHvWcfCco6jUlS-dcpfyLMn5PzqOrCpI-xdUHZVGQnCtQn5KnShA3Oeb8rO7t6RcxZOdz736VQpbQdP21XUJ48y-YmuD3_SPkCU0tfc
+Accept: application/json
+
+
+### TEST 2 — LOGOUT aktywnej sesji
+POST https://localhost:7061/api/auth/logout
+Content-Type: application/json
+
+{
+  "refreshToken": "d5cabc0d1b6a454a91e686e86f00b51c.E1281C310B39A849B49AA76EA0B311E9984D819CE12112B4C309C46889607971"
+}
+
+
+### TEST 3 — ME po wylogowaniu
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBWgcA8VDbVdy4xsourxwIYYmKxMNlcRGyISKwyNdWf1KEQB-uW9PoPY1Wstv7mHgiNC7Al6BMN897okSGakDnafWws6wQkPH3bp6b0vXXNsIgBnM4ELmn418ovXsu6N_2soffQy3pAiCeioaF_VN1C6sqd2qEX2WWapCepS9msVOim1lz3VUAHW6rw4Vd8kW8IknCFGiBrJemKqwVHCpE99ev0kc6hG4yBgcOJ39OL9hKW3ZiMhBp4QEiq9tlXATKHD6oP3_Nk__FKOoZMKysqSuh7lzcwX5aIM4Puh4gQHbHiJbuiAk9fuMzZtQozQH4F4Y2VeDqYIBDcdeaW6FXvyLlrltF3Q7Q7Il6rz4B1b9DkVVAmw0Eh_lvEol2CMKebOLlvJQkUB6h9n1kl0ALneF-DA8ZEDO9VMCNCYRpoZVMLvZJKdc0kwhUPxM9O1czdcs_uOqBD6VkSeIVqkQft_vCDNpdCB27nFXb1CD9J87bfmaHs6MgC1OIWQBUHOLsdEbwfj21nDCJwyVsi8udAClUDGnFR8mjyWXHWQHUHgfSX_VTtJg0cOF3fA1ixXMgl1qjats9p8Xq3cQDqUCMIgOf4u14ekLzvmWk9WNh1Ay9UvWCJcokDQ_i4wS6moQP1_ohuq69v7BR0jdwbiNjpqUGmtLHvWcfCco6jUlS-dcpfyLMn5PzqOrCpI-xdUHZVGQnCtQn5KnShA3Oeb8rO7t6RcxZOdz736VQpbQdP21XUJ48y-YmuD3_SPkCU0tfc
+Accept: application/json
+
+
+### TEST 4 — ME z niepoprawnym tokenem
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer invalid-token-123
+Accept: application/json
+
+
+### TEST 5 — ME bez tokenu
+GET https://localhost:7061/api/auth/me
+Accept: application/json

@@ -9,6 +9,9 @@ using Microsoft.EntityFrameworkCore;
 using System.Data;
 using Cosmopolite.Api.Services.Auth;
 using MySqlConnector;
+using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Authorization;
 
 namespace Cosmopolite.Api.Controllers;
 
@@ -21,21 +24,129 @@ public sealed class AuthController : ControllerBase
     private readonly SmtpConfirmationEmailSender _emailSender;
     private readonly ILogger<AuthController> _logger;
     private readonly EmailVerificationTokenService _verificationTokenService;
+    private readonly RegistrationRecoveryService _registrationRecoveryService;
+    private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly SessionTokenService _sessionTokens;
 
     public AuthController(
         UserManager<ApplicationUser> userManager,
         AppDbContext dbContext,
         SmtpConfirmationEmailSender emailSender,
         ILogger<AuthController> logger,
-        EmailVerificationTokenService verificationTokenService)
+        EmailVerificationTokenService verificationTokenService,
+        RegistrationRecoveryService registrationRecoveryService,
+        SignInManager<ApplicationUser> signInManager,
+        SessionTokenService sessionTokens)
     {
         _userManager = userManager;
         _dbContext = dbContext;
         _emailSender = emailSender;
         _logger = logger;
         _verificationTokenService = verificationTokenService;
+        _registrationRecoveryService = registrationRecoveryService;
+        _signInManager = signInManager;
+        _sessionTokens = sessionTokens;
     }
 
+    [EnableRateLimiting("auth-login")]
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(
+        [FromBody] LoginRequest request, CancellationToken cancellationToken)
+    {
+        const string genericError = "Invalid credentials or login unavailable.";
+
+        Response.Headers.CacheControl = "no-store";
+        
+        var email = request.Email.Trim();
+        
+        var user = await _userManager.FindByEmailAsync(email);
+
+        if (user is null || user.DeletedAtUtc is not null)
+        {
+            return Unauthorized(new
+            {
+                message = genericError
+            });
+        }
+
+        var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
+
+        if (!result.Succeeded)
+        {
+            return Unauthorized(new
+            {
+                message = genericError
+            });
+        }
+
+        var device = new SessionDeviceInfo(
+            request.DeviceName,
+            request.Platform,
+            request.OperatingSystem,
+            request.AppVersion);
+        
+        var tokens = await _sessionTokens.CreateAsync(
+            user,
+            device,
+            cancellationToken);
+
+        return Ok(tokens);
+    }
+
+    [EnableRateLimiting("auth-refresh")]
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh(
+        [FromBody] RefreshSessionRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        
+        var tokens = await _sessionTokens.RotateAsync(request.RefreshToken, cancellationToken);
+
+        if (tokens is null)
+        {
+            return Unauthorized(new
+            {
+                message = "Invalid or expired refresh token."
+            });
+        }
+
+        return Ok(tokens);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-refresh")]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(
+        [FromBody] RefreshSessionRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        
+        await _sessionTokens.RevokeSessionAsync(request.RefreshToken, cancellationToken);
+
+        return NoContent();
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> Me()
+    {
+        var user = await _userManager.GetUserAsync(User);
+
+        if (user is null || user.DeletedAtUtc is not null)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(new
+        {
+            userId = user.Id,
+            email = user.Email,
+            emailConfirmed = user.EmailConfirmed
+        });
+    }
+    
     [EnableRateLimiting("auth-register")]
     [HttpPost("register")]
     public async Task<IActionResult> Register(
@@ -45,14 +156,52 @@ public sealed class AuthController : ControllerBase
         var email = request.Email.Trim();
         var displayName = request.DisplayName.Trim();
 
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(displayName))
+        if (string.IsNullOrWhiteSpace(email) ||
+            string.IsNullOrWhiteSpace(displayName))
         {
-            return BadRequest(new { message = "Email and username may not be empty."});
+            return BadRequest(new
+            {
+                message = "Email and display name cannot be empty."
+            });
         }
-        
-        var now = DateTime.UtcNow;
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // pass check before
+        var candidateUser = new ApplicationUser
+        {
+            UserName = email,
+            Email = email
+        };
+
+        foreach (var validator in _userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(
+                _userManager,
+                candidateUser,
+                request.Password);
+
+            if (!validation.Succeeded)
+            {
+                return BadRequest(new
+                {
+                    message = "Password does not meet requirements."
+                });
+            }
+        }
+
+        // address exists -> check if the acc is not verified
+        var existingUser = await _userManager.FindByEmailAsync(email);
+
+        if (existingUser is not null)
+        {
+            await SendRecoveryIfAllowedAsync(
+                email,
+                cancellationToken);
+
+            return RegistrationAccepted();
+        }
+
+        // new address -> create acc
+        var now = DateTime.UtcNow;
 
         var user = new ApplicationUser
         {
@@ -61,38 +210,182 @@ public sealed class AuthController : ControllerBase
             Email = email,
             CreatedAtUtc = now
         };
-        
-        
-        IdentityResult result;
 
+        bool duplicateRegistration = false;
+        
+        await using (var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                cancellationToken))
+        {
+            IdentityResult? result = null;
+
+            try
+            {
+                result = await _userManager.CreateAsync(
+                    user,
+                    request.Password);
+            }
+            catch (DbUpdateException ex) when (
+                ex.InnerException is MySqlException
+                {
+                    Number: 1062
+                } mysqlEx &&
+                mysqlEx.Message.Contains(
+                    "UserNameIndex",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                duplicateRegistration = true;
+            }
+
+            if (!duplicateRegistration && result is not null)
+            {
+                if (!result.Succeeded)
+                {
+                    duplicateRegistration = result.Errors.Any(error =>
+                        error.Code is "DuplicateEmail" or "DuplicateUserName");
+
+                    if (!duplicateRegistration)
+                    {
+                        await transaction.RollbackAsync(
+                            cancellationToken);
+
+                        return BadRequest(new
+                        {
+                            message = "Registration details are invalid."
+                        });
+                    }
+                }
+                else
+                {
+                    var profile = new UserProfile
+                    {
+                        UserId = user.Id,
+                        DisplayName = displayName,
+                        CreatedAtUtc = now,
+                        UpdatedAtUtc = now
+                    };
+
+                    _dbContext.UserProfiles.Add(profile);
+
+                    var session =
+                        _verificationTokenService.CreateSession(
+                            user.Id,
+                            now);
+
+                    _dbContext.EmailVerificationSessions.Add(
+                        session.Session);
+
+                    await _dbContext.SaveChangesAsync(
+                        cancellationToken);
+
+                    await transaction.CommitAsync(
+                        cancellationToken);
+                }
+            }
+
+            if (duplicateRegistration)
+            {
+                await transaction.RollbackAsync(
+                    cancellationToken);
+            }
+        }
+
+        // acc created mid-time
+        if (duplicateRegistration)
+        {
+            _dbContext.ChangeTracker.Clear();
+
+            await SendRecoveryIfAllowedAsync(
+                email,
+                cancellationToken);
+
+            return RegistrationAccepted();
+        }
+
+        // pin to new acc
         try
         {
-            result = await _userManager.CreateAsync(
-                user,
-                request.Password);
+            var code =
+                await _userManager.GenerateEmailConfirmationTokenAsync(user);
+
+            await _emailSender.SendAsync(
+                user.Email!,
+                user.Id,
+                code,
+                cancellationToken);
         }
-        catch (DbUpdateException ex) when (
-            ex.InnerException is MySqlException
-            {
-                Number: 1062
-            } mysqlEx &&
-            mysqlEx.Message.Contains(
-                "UserNameIndex",
-                StringComparison.OrdinalIgnoreCase))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Wycofaj transakcję nieudanej rejestracji.
-            await transaction.RollbackAsync(cancellationToken);
+            _logger.LogError(
+                ex,
+                "Failed to send confirmation email to {UserId}",
+                user.Id);
+        }
+        
+        return RegistrationAccepted();
+    }
+    
+    [EnableRateLimiting("auth-recovery")]
+    [HttpPost("request-registration-recovery")]
+    public async Task<IActionResult> RequestRegistrationRecovery(
+        [FromBody] RequestRegistrationRecoveryRequest request,
+        CancellationToken cancellationToken)
+    {
+        const string genericMessage =
+            "If this email address is eligible, " +
+            "you'll receive instructions to continue.";
 
-            _logger.LogInformation(
-                "Concurrent registration rejected due to duplicate username.");
+        var recovery = await _registrationRecoveryService.PrepareAsync(
+            request.Email,
+            cancellationToken);
 
-            // Kontrolowana odpowiedź zamiast wyjątku HTTP 500.
+        if (recovery is not null)
+        {
+            try
+            {
+                await _emailSender.SendRegistrationRecoveryAsync(
+                    recovery.Email,
+                    recovery.Token,
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(
+                    ex,
+                    "Failed to send registration recovery email.");
+            }
+        }
+        
+        Response.Headers.CacheControl = "no-store";
+        
+        return Accepted(new
+        {
+            message = genericMessage
+        });
+    }
+    
+    [EnableRateLimiting("auth-recovery")]
+    [HttpPost("complete-registration-recovery")]
+    public async Task<IActionResult> CompleteRegistrationRecovery(
+        [FromBody] CompleteRegistrationRecoveryRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+
+        var result = await _registrationRecoveryService.CompleteAsync(
+            request.Token,
+            request.DisplayName,
+            request.NewPassword,
+            cancellationToken);
+
+        if (result is null)
+        {
             return BadRequest(new
             {
-                message = "Registration could not be completed with these details."
+                message = "Invalid or expired recovery link."
             });
         }
-
 
         if (!result.Succeeded)
         {
@@ -106,50 +399,10 @@ public sealed class AuthController : ControllerBase
             });
         }
 
-        var profile = new UserProfile
+        return Ok(new
         {
-            UserId = user.Id,
-            DisplayName = displayName,
-            CreatedAtUtc = now,
-            UpdatedAtUtc = now
-        };
-
-        _dbContext.UserProfiles.Add(profile);
-
-        var createdSession = _verificationTokenService.CreateSession(user.Id, now);
-        
-        _dbContext.EmailVerificationSessions.Add(createdSession.Session);
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-
-        try
-        {
-            var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-
-            await _emailSender.SendAsync(
-                user.Email,
-                user.Id,
-                code,
-                cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Failed to send confirmation email to {UserId}", user.Id);
-        }
-
-        Response.Headers.CacheControl = "no-store";
-
-        return StatusCode(
-            StatusCodes.Status201Created,
-            new RegisterResponse(
-                UserId: user.Id,
-                DisplayName: profile.DisplayName,
-                EmailConfirmationRequired: true,
-                VerificationToken: createdSession.Token
-            )
-        );
+            message = "Your account has been created and verified."
+        });
     }
     
     [EnableRateLimiting("auth-resend")]
@@ -497,5 +750,37 @@ public sealed class AuthController : ControllerBase
             ExpiresAtUtc: createdSession.Session.ExpiresAtUtc,
             EmailConfirmationRequired: true
         ));
+    }
+    
+    private async Task SendRecoveryIfAllowedAsync(string email, CancellationToken cancellationToken)
+    {
+        var recovery = await _registrationRecoveryService.PrepareAsync(email, cancellationToken);
+
+        if (recovery is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _emailSender.SendRegistrationRecoveryAsync(
+                recovery.Email,
+                recovery.Token,
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Failed to send registration recovery email.");
+        }
+    }
+
+    private IActionResult RegistrationAccepted()
+    {
+        Response.Headers.CacheControl = "no-store";
+
+        return Accepted(new
+        {
+            message = "Check your inbox for instructions to continue."
+        });
     }
 }

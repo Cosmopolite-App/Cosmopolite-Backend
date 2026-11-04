@@ -32,12 +32,21 @@ public sealed class AuthFinalSecurityTests
                 BaseAddress = new Uri("https://localhost")
             });
     }
+    
+    private sealed record TestRegistration(
+        Guid UserId,
+        string VerificationToken
+    );
 
-    private static async Task<(RegisterResponse Data, string Email)>
-        RegisterAsync(HttpClient client, string? email = null)
+    private static async Task<(TestRegistration Data, string Email)>
+        RegisterAsync(
+            CosmopoliteTestFactory factory,
+            HttpClient client,
+            string? email = null)
     {
         email ??= $"final-{Guid.NewGuid():N}@example.com";
 
+        // 1. Tworzymy konto przez nowy Register().
         using var response = await client.PostAsJsonAsync(
             "/api/auth/register",
             new
@@ -47,12 +56,50 @@ public sealed class AuthFinalSecurityTests
                 displayName = "Final Security Tester"
             });
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Accepted,
+            response.StatusCode);
 
-        var data = await response.Content
-            .ReadFromJsonAsync<RegisterResponse>();
+        // 2. Pobieramy identyfikator z testowej MariaDB.
+        Guid userId;
 
-        return (Assert.IsType<RegisterResponse>(data), email);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider
+                .GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByEmailAsync(email);
+
+            Assert.NotNull(user);
+
+            userId = user.Id;
+        }
+
+        // 3. Uzyskujemy VerificationToken przez wznowienie.
+        using var resume = await client.PostAsJsonAsync(
+            "/api/auth/resume-verification",
+            new
+            {
+                email,
+                password = Password
+            });
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            resume.StatusCode);
+
+        var session = await resume.Content
+            .ReadFromJsonAsync<ResumeVerificationResponse>();
+
+        Assert.NotNull(session);
+
+        return (
+            new TestRegistration(
+                userId,
+                session.VerificationToken
+            ),
+            email
+        );
     }
 
     private static async Task<string> GetPinAsync(
@@ -131,7 +178,7 @@ public sealed class AuthFinalSecurityTests
         using var factory = _environment.NewFactory();
         using var client = Client(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         var confirmTask = ConfirmAsync(
@@ -180,7 +227,7 @@ public sealed class AuthFinalSecurityTests
         using var factory = _environment.NewFactory();
         using var client = Client(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         var confirmTask = ConfirmAsync(
@@ -216,7 +263,7 @@ public sealed class AuthFinalSecurityTests
         using var factory = _environment.NewFactory();
         using var client = Client(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
         var pin = await GetPinAsync(factory, account.UserId);
 
         // Symulujemy blokadę, która właśnie wygasła.
@@ -254,7 +301,7 @@ public sealed class AuthFinalSecurityTests
         using var factory = _environment.NewFactory();
         using var client = Client(factory);
 
-        var (account, _) = await RegisterAsync(client);
+        var (account, _) = await RegisterAsync(factory, client);
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -292,7 +339,7 @@ public sealed class AuthFinalSecurityTests
         using var factory = _environment.NewFactory();
         using var client = Client(factory);
 
-        var (account, email) = await RegisterAsync(client);
+        var (account, email) = await RegisterAsync(factory, client);
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -337,25 +384,53 @@ public sealed class AuthFinalSecurityTests
     [Fact]
     public async Task SmtpFailureDuringRegistration_ShouldPreserveAccountAndSession()
     {
+        // ARRANGE
         using var factory = _environment.NewFactoryWithBrokenSmtp();
         using var client = Client(factory);
 
-        // Sender rzuci wyjątek po próbie połączenia z niedziałającym SMTP.
-        var (account, _) = await RegisterAsync(client);
+        var email = $"smtp-failure-{Guid.NewGuid():N}@example.com";
 
-        var user = await GetUserAsync(factory, account.UserId);
-        var sessions = await GetSessionsAsync(factory, account.UserId);
+        // ACT — rejestracja przy niedziałającym SMTP.
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new
+            {
+                email,
+                password = Password,
+                displayName = "SMTP Failure Tester"
+            });
 
+        // API nie ujawnia awarii SMTP użytkownikowi.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+
+        // ASSERT — konto musi pozostać zapisane.
+        using var scope = factory.Services.CreateScope();
+
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<ApplicationUser>>();
+
+        var user = await userManager.FindByEmailAsync(email);
+
+        Assert.NotNull(user);
         Assert.False(user.EmailConfirmed);
-        Assert.Single(sessions);
-        Assert.Null(sessions[0].RevokedAtUtc);
-        Assert.Equal(64, sessions[0].TokenHash.Length);
 
-        // Nie zapisujemy oryginalnego sekretu do bazy.
-        Assert.NotEqual(
-            account.VerificationToken,
-            sessions[0].TokenHash);
+        // Hasło zostało prawidłowo zapisane.
+        Assert.True(await userManager.CheckPasswordAsync(
+            user,
+            Password));
+
+        // Sprawdzamy sesję utworzoną przez rejestrację.
+        var sessions = await GetSessionsAsync(factory, user.Id);
+
+        var session = Assert.Single(sessions);
+
+        Assert.Null(session.RevokedAtUtc);
+        Assert.True(session.ExpiresAtUtc > DateTime.UtcNow);
+
+        // W bazie znajduje się 64-znakowy skrót tokenu.
+        Assert.Matches("^[A-Fa-f0-9]{64}$", session.TokenHash);
     }
+
 
     // TEST 7
     [Fact]
@@ -365,7 +440,7 @@ public sealed class AuthFinalSecurityTests
         using var goodFactory = _environment.NewFactory();
         using var goodClient = Client(goodFactory);
 
-        var (account, _) = await RegisterAsync(goodClient);
+        var (account, _) = await RegisterAsync(goodFactory, goodClient);
 
         // Ponowna wysyłka przez niedziałający SMTP.
         using var brokenFactory = _environment.NewFactoryWithBrokenSmtp();
@@ -417,15 +492,12 @@ public sealed class AuthFinalSecurityTests
             second.StatusCode
         };
 
-        // Dokładnie jedna rejestracja może się powieść.
-        Assert.Single(
-            statuses.Where(s => s == HttpStatusCode.Created));
-
-        // Druga powinna zakończyć się kontrolowanym błędem,
-        // zamiast nieobsłużonym HTTP 500.
-        Assert.Contains(statuses, s =>
-            s == HttpStatusCode.BadRequest ||
-            s == HttpStatusCode.Conflict);
+        Assert.All(statuses, status => Assert.Equal(HttpStatusCode.Accepted, status));
+        
+        var firstBody = await first.Content.ReadAsStringAsync();
+        var secondBody = await second.Content.ReadAsStringAsync();
+        
+        Assert.Equal(firstBody, secondBody);
 
         using var scope = factory.Services.CreateScope();
 

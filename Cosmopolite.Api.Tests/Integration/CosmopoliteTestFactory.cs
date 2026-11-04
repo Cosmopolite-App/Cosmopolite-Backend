@@ -56,7 +56,8 @@ public sealed class CosmopoliteTestFactory
                     ["Smtp:Host"] = _smtpHost,
                     ["Smtp:Port"] = _smtpPort.ToString(),
                     ["Smtp:FromEmail"] = "test@cosmopolite.local",
-                    ["Smtp:FromName"] = "Cosmopolite Tests"
+                    ["Smtp:FromName"] = "Cosmopolite Tests",
+                    ["RegistrationRecovery:Url"] = "https://example.com/recover-registration",
                 });
         });
     }
