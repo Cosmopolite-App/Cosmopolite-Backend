@@ -12,15 +12,19 @@ public sealed class CosmopoliteTestFactory
     private readonly string _connectionString;
     private readonly string _smtpHost;
     private readonly int _smtpPort;
+    private readonly string? _dataProtectionKeysDirectory;
+
 
     public CosmopoliteTestFactory(
         string connectionString,
         string smtpHost,
-        int smtpPort)
+        int smtpPort,
+        string? dataProtectionKeysDirectory = null)
     {
         _connectionString = connectionString;
         _smtpHost = smtpHost;
         _smtpPort = smtpPort;
+        _dataProtectionKeysDirectory = dataProtectionKeysDirectory;
     }
 
     protected override IHost CreateHost(IHostBuilder builder)
@@ -31,7 +35,8 @@ public sealed class CosmopoliteTestFactory
             config.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:MariaDb"] = _connectionString
+                    ["ConnectionStrings:MariaDb"] = _connectionString,
+                    ["DataProtection:KeysDirectory"] = _dataProtectionKeysDirectory
                 });
         });
 
@@ -58,6 +63,7 @@ public sealed class CosmopoliteTestFactory
                     ["Smtp:FromEmail"] = "test@cosmopolite.local",
                     ["Smtp:FromName"] = "Cosmopolite Tests",
                     ["RegistrationRecovery:Url"] = "https://example.com/recover-registration",
+                    ["DataProtection:KeysDirectory"] = _dataProtectionKeysDirectory
                 });
         });
     }

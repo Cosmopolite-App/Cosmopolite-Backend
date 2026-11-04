@@ -9,8 +9,35 @@ using Microsoft.AspNetCore.Localization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var dataProtection = builder.Services
+    .AddDataProtection()
+    .SetApplicationName("Cosmopolite.Api");
+
+var keysDirectory = builder.Configuration[
+    "DataProtection:KeysDirectory"];
+
+if (!string.IsNullOrWhiteSpace(keysDirectory))
+{
+    if (!Path.IsPathFullyQualified(keysDirectory))
+    {
+        throw new InvalidOperationException(
+            "Data Protection keys directory must be an absolute path.");
+    }
+
+    Directory.CreateDirectory(keysDirectory);
+
+    dataProtection.PersistKeysToFileSystem(
+        new DirectoryInfo(keysDirectory));
+}
+else if (builder.Environment.IsProduction())
+{
+    throw new InvalidOperationException(
+        "DataProtection:KeysDirectory must be configured in production.");
+}
 
 builder.Services.AddControllers();
 builder.Services.AddLocalization(options =>
@@ -25,7 +52,8 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
         "en",
         "pl",
         "es",
-        "pt-BR"
+        "pt-BR",
+        "zh-Hans"
     };
 
     options.SetDefaultCulture("en");
@@ -154,22 +182,44 @@ builder.Services.AddAuthentication(options =>
 
             var now = DateTime.UtcNow;
 
-            var sessionIsActive = await db.UserSessions
+            
+            var lastActivityAtUtc = await db.UserSessions
                 .AsNoTracking()
-                .AnyAsync(session =>
+                .Where(session =>
                     session.Id == sessionId &&
                     session.UserId == userId &&
                     session.RevokedAtUtc == null &&
                     session.ExpiresAtUtc > now &&
                     session.User.DeletedAtUtc == null &&
                     session.User.EmailConfirmed &&
-                    session.User.SecurityStamp ==
-                        securityStamp,
+                    session.User.SecurityStamp == securityStamp)
+                .Select(session =>
+                    (DateTime?)session.LastActivityAtUtc)
+                .SingleOrDefaultAsync(
                     context.HttpContext.RequestAborted);
 
-            if (!sessionIsActive)
+            if (lastActivityAtUtc is null)
             {
                 context.Fail("Session unavailable.");
+                return;
+            }
+            
+            var activityThreshold = now.AddMinutes(-5);
+
+            if (lastActivityAtUtc.Value <= activityThreshold)
+            {
+                await db.UserSessions
+                    .Where(session =>
+                        session.Id == sessionId &&
+                        session.UserId == userId &&
+                        session.RevokedAtUtc == null &&
+                        session.ExpiresAtUtc > now &&
+                        session.LastActivityAtUtc <= activityThreshold)
+                    .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(
+                                session => session.LastActivityAtUtc,
+                                now),
+                        context.HttpContext.RequestAborted);
             }
         }
     };

@@ -26,6 +26,19 @@ public sealed record SessionDeviceInfo(
     string? Platform,
     string? OperatingSystem,
     string? AppVersion);
+
+public sealed record ActiveSessionResponse(
+    Guid SessionId,
+    string DeviceName,
+    string Platform,
+    string? OperatingSystem,
+    string? AppVersion,
+    DateTime CreatedAtUtc,
+    DateTime LastLoginAtUtc,
+    DateTime LastActivityAtUtc,
+    DateTime ExpiresAtUtc,
+    bool isCurrentSession);
+
 public sealed class SessionTokenService(
     AppDbContext db,
     UserManager<ApplicationUser> users,
@@ -278,7 +291,71 @@ public sealed class SessionTokenService(
         await transaction.CommitAsync(ct);
     }
 
+    public async Task<IReadOnlyList<ActiveSessionResponse>>
+        ListActiveSessionsAsync(
+            Guid userId,
+            Guid currentSessionId,
+            CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
 
+        return await db.UserSessions
+            .AsNoTracking()
+            .Where(session =>
+                session.UserId == userId &&
+                session.RevokedAtUtc == null &&
+                session.ExpiresAtUtc > now)
+            .OrderByDescending(session => session.LastActivityAtUtc)
+            .Select(session => new ActiveSessionResponse(
+                session.Id,
+                session.DeviceName,
+                session.Platform,
+                session.OperatingSystem,
+                session.AppVersion,
+                session.CreatedAtUtc,
+                session.LastLoginAtUtc,
+                session.LastActivityAtUtc,
+                session.ExpiresAtUtc,
+                session.Id == currentSessionId))
+            .ToListAsync(ct);
+    }
+    
+    public async Task RevokeBySessionIdAsync(
+        Guid userId,
+        Guid sessionId,
+        CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+
+        await using var transaction =
+            await db.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted, ct);
+
+        var affected = await db.UserSessions
+            .Where(session =>
+                session.Id == sessionId &&
+                session.UserId == userId &&
+                session.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(
+                    session => session.RevokedAtUtc,
+                    (DateTime?)now), ct);
+
+        if (affected == 1)
+        {
+            await db.RefreshTokens
+                .Where(token =>
+                    token.UserId == userId &&
+                    token.TokenFamilyId == sessionId &&
+                    token.RevokedAtUtc == null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(
+                        token => token.RevokedAtUtc,
+                        (DateTime?)now), ct);
+        }
+
+        await transaction.CommitAsync(ct);
+    }
     
     private async Task RevokeFamilyAsync(
         Guid familyId,

@@ -147,6 +147,65 @@ public sealed class AuthController : ControllerBase
         });
     }
     
+    [Authorize]
+    [HttpGet("sessions")]
+    public async Task<IActionResult> GetSessions(
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+
+        var user = await _userManager.GetUserAsync(User);
+
+        if (user is null ||
+            user.DeletedAtUtc is not null ||
+            !user.EmailConfirmed)
+        {
+            return Unauthorized();
+        }
+
+        var sessionIdValue = User.FindFirst(
+            "cosmopolite:session_id")?.Value;
+
+        if (!Guid.TryParse(
+                sessionIdValue, out var currentSessionId))
+        {
+            return Unauthorized();
+        }
+
+        var sessions = await _sessionTokens
+            .ListActiveSessionsAsync(
+                user.Id,
+                currentSessionId,
+                cancellationToken);
+
+        return Ok(sessions);
+    }
+
+    [Authorize]
+    [HttpDelete("sessions/{sessionId:guid}")]
+    public async Task<IActionResult> RevokeSession(
+        Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+
+        var user = await _userManager.GetUserAsync(User);
+
+        if (user is null ||
+            user.DeletedAtUtc is not null ||
+            !user.EmailConfirmed)
+        {
+            return Unauthorized();
+        }
+
+        await _sessionTokens.RevokeBySessionIdAsync(
+            user.Id,
+            sessionId,
+            cancellationToken);
+
+        return NoContent();
+    }
+    
     [EnableRateLimiting("auth-register")]
     [HttpPost("register")]
     public async Task<IActionResult> Register(

@@ -455,3 +455,4 @@
 /Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api.Tests/bin/Debug/net10.0/es/Cosmopolite.Api.resources.dll
 /Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api.Tests/bin/Debug/net10.0/pl/Cosmopolite.Api.resources.dll
 /Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api.Tests/bin/Debug/net10.0/pt-BR/Cosmopolite.Api.resources.dll
+/Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api.Tests/bin/Debug/net10.0/zh-Hans/Cosmopolite.Api.resources.dll

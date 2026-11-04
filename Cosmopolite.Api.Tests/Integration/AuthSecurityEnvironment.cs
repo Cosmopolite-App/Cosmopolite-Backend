@@ -28,13 +28,17 @@ public sealed class AuthSecurityEnvironment : IAsyncLifetime
                             .ForPath("/api/v1/messages")))
             .Build();
 
-    public CosmopoliteTestFactory NewFactory()
+    
+    public CosmopoliteTestFactory NewFactory(
+        string? dataProtectionKeysDirectory = null)
     {
         return new CosmopoliteTestFactory(
             _mariaDb.GetConnectionString(),
             _mailpit.Hostname,
-            _mailpit.GetMappedPublicPort(1025));
+            _mailpit.GetMappedPublicPort(1025),
+            dataProtectionKeysDirectory);
     }
+
     
     
     public CosmopoliteTestFactory NewFactoryWithBrokenSmtp()
@@ -70,4 +74,16 @@ public sealed class AuthSecurityEnvironment : IAsyncLifetime
         await _mailpit.DisposeAsync();
         await _mariaDb.DisposeAsync();
     }
+    
+    
+    public Task StopMariaDbAsync()
+    {
+        return _mariaDb.StopAsync();
+    }
+
+    public Task StartMariaDbAsync()
+    {
+        return _mariaDb.StartAsync();
+    }
+
 }

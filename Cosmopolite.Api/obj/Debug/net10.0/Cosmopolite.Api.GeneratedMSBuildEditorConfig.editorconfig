@@ -45,3 +45,7 @@ build_metadata.AdditionalFiles.CssScope =
 [/Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api/Resources/EmailMessages.pt-BR.resx]
 build_metadata.AdditionalFiles.TargetPath = Resources/EmailMessages.pt-BR.resx
 build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/jakubgardynik/RiderProjects/Cosmopolite/Cosmopolite.Api/Resources/EmailMessages.zh-Hans.resx]
+build_metadata.AdditionalFiles.TargetPath = Resources/EmailMessages.zh-Hans.resx
+build_metadata.AdditionalFiles.CssScope = 

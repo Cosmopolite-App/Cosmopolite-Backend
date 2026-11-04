@@ -28,6 +28,9 @@
           },
           "pt-BR/Cosmopolite.Api.resources.dll": {
             "locale": "pt-BR"
+          },
+          "zh-Hans/Cosmopolite.Api.resources.dll": {
+            "locale": "zh-Hans"
           }
         }
       },
