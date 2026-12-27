@@ -2,6 +2,8 @@ using Cosmopolite.Api.Models.Accounts;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Cosmopolite.Api.Models.Travel;
+using Cosmopolite.Api.Data.Configurations;
 
 namespace Cosmopolite.Api.Data;
 
@@ -23,6 +25,16 @@ public class AppDbContext
 
     public DbSet<RegistrationRecoveryToken> RegistrationRecoveryTokens => Set<RegistrationRecoveryToken>();
 
+    // Travel
+
+    public DbSet<Trip> Trips => Set<Trip>();
+
+    public DbSet<TripCountry> TripCountries => Set<TripCountry>();
+
+    public DbSet<Place> Places => Set<Place>();
+
+    public DbSet<Visit> Visits => Set<Visit>();
+    
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -176,5 +188,62 @@ public class AppDbContext
             entity.Property(x => x.ProviderDisplayName)
                 .HasMaxLength(256);
         });
+        
+        builder.ConfigureTravelModels();
+    }
+    
+    public override int SaveChanges(
+        bool acceptAllChangesOnSuccess)
+    {
+        UpdateTravelMetadata();
+
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        UpdateTravelMetadata();
+
+        return base.SaveChangesAsync(
+            acceptAllChangesOnSuccess,
+            cancellationToken);
+    }
+
+    private void UpdateTravelMetadata()
+    {
+        var now = DateTime.UtcNow;
+
+        foreach (var entry in ChangeTracker.Entries<ITravelEntity>())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                {
+                    entry.Entity.CreatedAtUtc = now;
+                    entry.Entity.UpdatedAtUtc = now;
+                    entry.Entity.Version = 1;
+
+                    break;
+                }
+
+                case EntityState.Modified:
+                {
+                    entry.Property(x => x.CreatedAtUtc)
+                        .IsModified = false;
+
+                    entry.Entity.UpdatedAtUtc = now;
+
+                    var versionProperty =
+                        entry.Property(x => x.Version);
+
+                    entry.Entity.Version =
+                        versionProperty.OriginalValue + 1;
+
+                    break;
+                }
+            }
+        }
     }
 }
