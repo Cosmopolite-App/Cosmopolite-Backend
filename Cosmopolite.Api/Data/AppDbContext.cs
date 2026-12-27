@@ -39,6 +39,10 @@ public class AppDbContext
             entity.Property(x => x.PublicSlug)
                 .HasMaxLength(60);
 
+            entity.Property(x => x.CountryOfOriginCode)
+                .HasMaxLength(2)
+                .IsUnicode(false);
+
             entity.HasIndex(x => x.PublicSlug)
                 .IsUnique();
 

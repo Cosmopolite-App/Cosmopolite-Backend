@@ -226,6 +226,11 @@ namespace Cosmopolite.Api.Migrations
                     b.Property<bool>("AllowRecommendations")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<string>("CountryOfOriginCode")
+                        .HasMaxLength(2)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(2)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime(6)");
 
@@ -236,6 +241,9 @@ namespace Cosmopolite.Api.Migrations
 
                     b.Property<bool>("IsPublic")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("OnboardingCompletedAtUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("PublicSlug")
                         .HasMaxLength(60)

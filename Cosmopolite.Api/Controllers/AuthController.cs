@@ -127,23 +127,56 @@ public sealed class AuthController : ControllerBase
 
         return NoContent();
     }
-
+    
     [Authorize]
     [HttpGet("me")]
-    public async Task<IActionResult> Me()
+    public async Task<IActionResult> Me(
+        CancellationToken cancellationToken)
     {
+        Response.Headers.CacheControl = "no-store";
+
         var user = await _userManager.GetUserAsync(User);
 
-        if (user is null || user.DeletedAtUtc is not null)
+        if (user is null ||
+            user.DeletedAtUtc is not null ||
+            !user.EmailConfirmed)
         {
             return Unauthorized();
+        }
+
+        var profile = await _dbContext.UserProfiles
+            .AsNoTracking()
+            .Where(profile => profile.UserId == user.Id)
+            .Select(profile => new
+            {
+                profile.DisplayName,
+                profile.CountryOfOriginCode,
+                profile.OnboardingCompletedAtUtc
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (profile is null)
+        {
+            return Problem(
+                title: "User profile unavailable.",
+                statusCode: 500
+            );
         }
 
         return Ok(new
         {
             userId = user.Id,
             email = user.Email,
-            emailConfirmed = user.EmailConfirmed
+            emailConfirmed = user.EmailConfirmed,
+
+            displayName = profile.DisplayName,
+            countryOfOriginCode = profile.CountryOfOriginCode,
+
+            onboardingCompleted =
+                profile.OnboardingCompletedAtUtc.HasValue,
+
+            onboardingCompletedAtUtc =
+                profile.OnboardingCompletedAtUtc
         });
     }
     

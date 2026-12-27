@@ -168,12 +168,12 @@ Accept: application/json
 ### 1. REGISTER — utworzenie konta
 POST {{host}}/api/auth/register
 Content-Type: application/json
-Accept-Language: pt-BR
+Accept-Language: zh-Hans
 
 {
-  "email": "test3112344@test.br",
+  "email": "test3112344@test.zh",
   "password": "Test123!DUPA",
-  "displayName": "JWT Tester"
+  "displayName": "TEST"
 }
 
 ### 2. RESUME — pobranie sesji weryfikacyjnej
@@ -293,4 +293,30 @@ Accept: application/json
 ### REVOKE DEVICE
 GET https://localhost:7061/api/auth/sessions 
 Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBWx6IWmqw8jzQa7AYDUT22-sCyMeEON6T4OxD6jyIwJBY1rz-6I73XeLdzBnZ5gNtmYOBwziQ7eG-lmVxEa6aOAMAGp7EZWtLWw07jdqz1luSu30NBwlLjqAviiAq7pErl3W_51fRxv-2UAoEKFx-10Arkb2BD310SVnUIpSOJ0HPEPevB7zug8fvRityzLNxPh1MXduQsklOIVhiapL0t9yBBJ731ZFe8ccxY8L_ISoQcu1kQZP90Yt4wM7G002S8BqQEfkt1bi7dGZWIKCU6qDjlyJZuedGXujTluPXJJ-yHG7egnP0ZVcp2xglNuFJfNqcSA9z1c98TKzegZkahyQKcc_Y0IuGAq-FcKb5CuVNEJsMfScbuIi-DNmO0Ms_-4WZpjmr2F2tI78OGcdatFATBH_8_II_2S2-i_fijele_7vpvL4pkZrP9MHeQV7kYo-3I5Jcoi57BDmTcUiNSqKoVq4i9d7BwHgzmphlue23FMV7FNLsm6cyjeOfd9H6UXXLZ847groLQ8gsZPDhFHaZvCUequxZsMoJ3eJBmgatmNcDOD3uwRbAqG3CanLVYqMmn6k9S14BGCXKpLMA1Yk0gC1-uGbPS8g-JCQM1vUKYRDmKtT5B4krxAEsfyMi6loE6EgS8yu9ll-h-gnxTymlsfg6Apqq7i3iPnZC1cmStkHRtzDC5TADdx-mVoW9WO6VPInh0MLQa0KYiQHTHTrea1MmRv99CPk-Jihc7BluOLBAVboWABcWPDvNFkCjc
+Accept: application/json
+
+###
+PUT https://localhost:7061/api/account/onboarding
+Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBVG_IJpbPkDbnesH12s5f_5WfvS8VFJnV5K4V_zgL0pWd0mbs9IZIxNH7xrkIFs1buGmnZvyxev5XveoRMw6QDfH2pCvm9jPH6exgC_6t1NgaD_4UwbF7aIESuzroOXJBJf2tKQmxUInw7miqDKxZb8COD_ffY0LyEWYCISVSy_5EdrOSEF-ZTst21qSrTgf2KQQt_VyU4C1ivp9C76G6yv4QNqLq1HIie7aUqQ3vPv0LPWhzlK8vy9uE_eKlTSmC5dgQdxBCDBOieAQdNPBA7Kayh9Vw77N65SPJsVY7zVwB_3S5cUBnHcXCGH37UoWGwnkw8rS-SayJXuNpEjtwQsFsE_e4eP0e64GtPAEvQe9h0xUvO2O7-RWfrU5iN7ZBGj0YhkGbn1uUdEvQHFurFirVgYFG4L1uC8v1BVEeuO9ENg9oq5-a8GvWpLvTVcq6_KpJETXEgdnknO57fNBnz_BZcUOCQkdECfWzAXtvMKhes1T787ejoXAMz8_I7r2-l7-0Zs3rP-vDhzcFQS-TKDClmtbAaf8NCnMBs1XYQBtAqkBpY4CgtMLP51GOsIm4d7om6n1ZpJzkYpXp6z54ON2L2YF8zXI85ZqRZgU_am2hsSIAraKxBTB7TrglXPcD-BMn7tdHs0mvep7Ha_D_svVsjjHjzc1DEvU1phzLCmsM0Sob6l1Kb1MBQ6dVKHuu5lQTtPJbH4Zy9ZpUsoK_m9zYYb4uJrE24Q9-rHmsioeK_aJmDzbO08G1vxulpoElE
+Content-Type: application/json
+Accept: application/json
+
+{
+  "displayName": "Jakub",
+  "countryOfOriginCode": "PL"
+}
+
+###
+PUT https://localhost:7061/api/account/onboarding
+Content-Type: application/json
+Accept: application/json
+
+{
+  "displayName": "kubaj",
+  "countryOfOriginCode": "pl"
+}
+
+### 
+GET https://localhost:7061/api/auth/me
+Authorization: Bearer CfDJ8BEcsDxXA1dGuw15MHE-sBXr2Y40FNDQqmwlC-zvGPRl58tSbN_eARR2C8QuNScQseysmWrycYfH6nFygGG3C3JGABvUjvA4rQyxbkx3D7CplttftBJb8KiXWXvSBTI7suRja6KRZAS-y3X3nbLBMCnsjMbtpoNorm1WXj_A-Nu6NwgAXfhfDM3UPahT8ocsKUr2aeUItWQlhE2FM13_VVgFRTUF04-jiwD7DTH5DDkERLtye4yqzkfE_R1W4xi3CwG4aoP9tYkaAiXwXwkLRsFfDmxcYVZ5jVDLQoEsLEGT6kuXe7aNV2zUvAjsH4sfoAkm3Ht9sgXsrhTwFG9J9qtYYkaB97ot8BkYYJX4B0lszeUJkft83797FAlTtGTgthygFZSmsOKNSnhhJuKDP1zQu7qPIbgPrflHT-CnbhWrmc5H97KkFkxZJqDL2GLlVmmThpq7PL0B5oNPdboyPCq4aiF1j1LlUVsDq1jISrAGbC50EsjgnXqgTdHkLhh5dCzTJDttJnpVGt8wcbbUa9cswHY-Rbyplj7GRnlLTC6RnwyW6v5RT-gRBlwrrMQibgah4APc3AxbDAVdlNT3G5PZgNcUibocQ7R0zvccAFB-b9laKBPmW3LQAyZhyfggvAb3wWhgBBbfUfEYlw4XqK_PdYugfZdsTIVCDlmJnBcbJIDtoB_KvzdkiriOiuIm9u96_aNTU41513WHs2x8h3HMxUdgThQQYXjuVmZNedyXnJfF3MKOExyqkgjgm5NATjD--rIuYR7TJb09gKZ-Wro
 Accept: application/json
