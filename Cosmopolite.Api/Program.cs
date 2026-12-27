@@ -2,6 +2,7 @@ using Cosmopolite.Api.Data;
 using Cosmopolite.Api.Models.Accounts;
 using Cosmopolite.Api.Services.Email;
 using Cosmopolite.Api.Services.Auth;
+using Cosmopolite.Api.Services.Travel;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -66,6 +67,7 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     options.RequestCultureProviders.Add(new AcceptLanguageHeaderRequestCultureProvider());
 });
 builder.Services.AddOpenApi();
+
 
 var connectionString = builder.Configuration
     .GetConnectionString("MariaDb")
@@ -231,6 +233,7 @@ builder.Services.AddSingleton<RegistrationRecoveryTokenService>();
 builder.Services.AddScoped<RegistrationRecoveryService>();
 builder.Services.AddScoped<UnconfirmedAccountCleanupService>();
 builder.Services.AddScoped<SessionTokenService>();
+builder.Services.AddScoped<ITripService, TripService>();
 
 if (!builder.Environment.IsEnvironment("Testing"))
 {
