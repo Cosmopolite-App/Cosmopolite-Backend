@@ -1,0 +1,109 @@
+# ==============================
+# .NET build artifacts
+# ==============================
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+publish/
+*.dll
+*.exe
+*.pdb
+*.cache
+
+# ==============================
+# Visual Studio
+# ==============================
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# ==============================
+# JetBrains Rider
+# ==============================
+.idea/
+*.sln.iml
+*.DotSettings.user
+
+# ==============================
+# Visual Studio Code
+# ==============================
+.vscode/
+.history/
+
+# ==============================
+# NuGet
+# ==============================
+*.nupkg
+*.snupkg
+.nuget/
+packages/
+
+# ==============================
+# Tests and coverage
+# ==============================
+TestResults/
+coverage/
+coverage.*
+*.coverage
+*.coveragexml
+*.trx
+BenchmarkDotNet.Artifacts/
+
+# ==============================
+# Configuration and secrets
+# ==============================
+.env
+.env.*
+!.env.example
+
+appsettings.Local.json
+appsettings.*.Local.json
+appsettings.Production.json
+secrets.json
+
+*.pfx
+*.p12
+*.pem
+*.key
+
+# ==============================
+# Database
+# ==============================
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.dump
+backups/
+database-data/
+mariadb-data/
+
+# ==============================
+# Docker
+# ==============================
+docker-compose.override.yml
+docker-compose.override.yaml
+
+# ==============================
+# Logs and temporary files
+# ==============================
+logs/
+*.log
+*.tmp
+*.bak
+*.swp
+
+# ==============================
+# Operating systems
+# ==============================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini

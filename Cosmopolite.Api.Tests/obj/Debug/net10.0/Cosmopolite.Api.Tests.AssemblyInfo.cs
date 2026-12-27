@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Cosmopolite.Api.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+71bd072ef9ec6917a1c93363d620e0297c9949dc")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8bfd5edd79e0eeeb513aef1a8e9d5e602cff99f0")]
 [assembly: System.Reflection.AssemblyProductAttribute("Cosmopolite.Api.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Cosmopolite.Api.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
