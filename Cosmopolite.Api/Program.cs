@@ -234,6 +234,8 @@ builder.Services.AddScoped<RegistrationRecoveryService>();
 builder.Services.AddScoped<UnconfirmedAccountCleanupService>();
 builder.Services.AddScoped<SessionTokenService>();
 builder.Services.AddScoped<ITripService, TripService>();
+builder.Services.AddScoped<IPlaceService, PlaceService>();
+builder.Services.AddScoped<IVisitService, VisitService>();
 
 if (!builder.Environment.IsEnvironment("Testing"))
 {

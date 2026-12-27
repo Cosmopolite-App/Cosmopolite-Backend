@@ -192,6 +192,28 @@ public sealed class TripService : ITripService
         {
             visit.DeletedAtUtc = now;
         }
+        
+        var affectedPlaceIds = trip.Visits
+            .Select(x => x.PlaceId)
+            .Distinct()
+            .ToList();
+
+        if (affectedPlaceIds.Count > 0)
+        {
+            var affectedPlaces = await _dbContext.Places
+                .Where(x =>
+                    x.UserId == userId &&
+                    x.DeletedAtUtc == null &&
+                    affectedPlaceIds.Contains(x.Id))
+                .ToListAsync(cancellationToken);
+
+            foreach (var place in affectedPlaces)
+            {
+                _dbContext.Entry(place)
+                    .Property(x => x.UpdatedAtUtc)
+                    .IsModified = true;
+            }
+        }
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
