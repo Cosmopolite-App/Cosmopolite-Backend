@@ -277,7 +277,16 @@ builder.Services.AddAuthentication(options =>
     };
 });
 builder.Services.AddAuthorization();
-builder.Services.AddTransient<SmtpConfirmationEmailSender>();
+builder.Services.AddHttpClient<IConfirmationEmailSender, ResendConfirmationEmailSender>(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.MaxResponseContentBufferSize = 64 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    })
+    .RedactLoggedHeaders(new[] { "Authorization", "Idempotency-Key" });
 builder.Services.AddSingleton<EmailVerificationTokenService>();
 builder.Services.AddSingleton<RegistrationRecoveryTokenService>();
 builder.Services.AddScoped<RegistrationRecoveryService>();

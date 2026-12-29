@@ -1,39 +1,35 @@
-using MailKit.Security;
-using MimeKit;
-using SmtpClient = MailKit.Net.Smtp.SmtpClient;
 using System.Net;
-using Cosmopolite.Api;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Localization;
 using System.Globalization;
 
 namespace Cosmopolite.Api.Services.Email;
 
-public sealed class SmtpConfirmationEmailSender
+public sealed class ResendConfirmationEmailSender : IConfirmationEmailSender
 {
+    private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
     private readonly IStringLocalizer<EmailMessages> _texts;
+    private readonly ILogger<ResendConfirmationEmailSender> _logger;
 
-    public SmtpConfirmationEmailSender(IConfiguration configuration, IStringLocalizer<EmailMessages> texts)
+    public ResendConfirmationEmailSender(
+        HttpClient httpClient,
+        IConfiguration configuration,
+        IStringLocalizer<EmailMessages> texts,
+        ILogger<ResendConfirmationEmailSender> logger)
     {
+        _httpClient = httpClient;
         _configuration = configuration;
         _texts = texts;
+        _logger = logger;
     }
 
     public async Task SendAsync(string email, Guid userId, string code, CancellationToken cancellationToken)
     {
-        var smtp = _configuration.GetSection("Smtp");
-        
-        var fromEmail = smtp["FromEmail"] ?? throw new InvalidOperationException("No SMTP FromEmail configured.");
-        
-        var message = new MimeMessage();
-        
-        message.From.Add(new MailboxAddress(smtp["FromName"] ?? "Cosmopolite", fromEmail));
-        
-        message.To.Add(MailboxAddress.Parse(email));
-        
-        message.Subject = _texts["Verification.Subject"].Value;
-        
-        
+        var subject = _texts["Verification.Subject"].Value;
+
         var displayCode = code.Length == 6
             ? $"{code[..3]} {code[3..]}"
             : code;
@@ -50,9 +46,7 @@ public sealed class SmtpConfirmationEmailSender
         var htmlLanguage = CultureInfo.CurrentUICulture.Name;
         
 
-        var body = new BodyBuilder
-        {
-            HtmlBody = $"""
+        var htmlBody = $"""
                 <!DOCTYPE html>
                 <html lang="{htmlLanguage}">
                 <head>
@@ -155,23 +149,21 @@ public sealed class SmtpConfirmationEmailSender
                     </p>
                 </body>
                 </html>
-                """,
+                """;
 
-            TextBody = $"""
+        var textBody = $"""
                 cosmopolite.
                 {tagline}
 
                 {codeText}
 
                 {ignoreMessage}
-                """
-        };
+                """;
 
-        message.Body = body.ToMessageBody();
-
-        await SendMessageAsync(message, cancellationToken);
+        await SendMessageAsync(email, subject, htmlBody, textBody,
+            "verification", userId, cancellationToken);
     }
-    
+
     public async Task SendRegistrationRecoveryAsync(
         string email,
         string token,
@@ -209,24 +201,7 @@ public sealed class SmtpConfirmationEmailSender
 
         var footer = _texts["Recovery.Footer"].Value;
 
-        var smtp = _configuration.GetSection("Smtp");
-
-        var fromEmail = smtp["FromEmail"]
-            ?? throw new InvalidOperationException(
-                "No SMTP FromEmail configured.");
-
-        var message = new MimeMessage();
-
-        message.From.Add(new MailboxAddress(
-            smtp["FromName"] ?? "Cosmopolite",
-            fromEmail));
-
-        message.To.Add(MailboxAddress.Parse(email));
-        message.Subject = subject;
-
-        var body = new BodyBuilder
-        {
-            TextBody = $"""
+        var textBody = $"""
                 cosmopolite.
 
                 {heading}
@@ -239,9 +214,9 @@ public sealed class SmtpConfirmationEmailSender
                 {link}
 
                 {footer}
-                """,
+                """;
 
-            HtmlBody = $"""
+        var htmlBody = $"""
                 <!DOCTYPE html>
                 <html lang="{CultureInfo.CurrentUICulture.Name}">
                 <head>
@@ -287,80 +262,161 @@ public sealed class SmtpConfirmationEmailSender
                     </main>
                 </body>
                 </html>
-                """
-        };
+                """;
 
-        message.Body = body.ToMessageBody();
-
-        await SendMessageAsync(message, cancellationToken);
+        await SendMessageAsync(email, subject, htmlBody, textBody,
+            "registration_recovery", null, cancellationToken);
     }
-    
+
     private async Task SendMessageAsync(
-        MimeMessage message,
+        string email,
+        string subject,
+        string htmlBody,
+        string textBody,
+        string messageType,
+        Guid? userId,
         CancellationToken cancellationToken)
     {
-        var smtp = _configuration.GetSection("Smtp");
+        var apiKey = _configuration["Resend:ApiKey"]?.Trim();
+        var fromEmail = _configuration["Resend:FromEmail"]?.Trim();
+        var fromName = _configuration["Resend:FromName"] ?? "Cosmopolite";
 
-        var host = smtp["Host"]
-                   ?? throw new InvalidOperationException(
-                       "No SMTP host configured.");
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("Resend:ApiKey is not configured.");
 
-        var port = smtp.GetValue<int>("Port", 587);
+        if (string.IsNullOrWhiteSpace(fromEmail))
+            throw new InvalidOperationException("Resend:FromEmail is not configured.");
 
-        var username = smtp["Username"];
-        var password = smtp["Password"];
-
-        var security = smtp.GetValue(
-            "Security",
-            SecureSocketOptions.StartTls);
-
-        if (security != SecureSocketOptions.StartTls &&
-            security != SecureSocketOptions.SslOnConnect &&
-            security != SecureSocketOptions.None)
+        var payload = new
         {
-            throw new InvalidOperationException(
-                "Unsupported SMTP security mode.");
-        }
-
-        if (string.IsNullOrWhiteSpace(username) !=
-            string.IsNullOrWhiteSpace(password))
-        {
-            throw new InvalidOperationException(
-                "Incomplete SMTP credentials.");
-        }
-
-        if (security == SecureSocketOptions.None &&
-            !string.IsNullOrWhiteSpace(username))
-        {
-            throw new InvalidOperationException(
-                "SMTP authentication requires encryption.");
-        }
-
-        using var client = new SmtpClient
-        {
-            Timeout = 15000
+            from = $"{fromName} <{fromEmail}>",
+            to = new[] { email },
+            subject,
+            html = htmlBody,
+            text = textBody,
+            tags = new[] { new { name = "category", value = messageType } }
         };
 
-        await client.ConnectAsync(
-            host,
-            port,
-            security,
-            cancellationToken);
+        // A new key for each logical send; reuse it for transport retries only.
+        var idempotencyKey = Guid.NewGuid().ToString("N");
+        const int maxAttempts = 2;
 
-        if (!string.IsNullOrWhiteSpace(username))
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            await client.AuthenticateAsync(
-                username,
-                password!,
-                cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+            request.Content = JsonContent.Create(payload);
+
+            _logger.LogInformation(
+                "Sending email via Resend. Type: {MessageType}, UserId: {UserId}, RequestId: {RequestId}, Attempt: {Attempt}",
+                messageType, userId, idempotencyKey, attempt);
+
+            TimeSpan retryDelay;
+            try
+            {
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
+                var status = (int)response.StatusCode;
+                if (response.IsSuccessStatusCode)
+                {
+                    using var document = JsonDocument.Parse(
+                        await response.Content.ReadAsStringAsync(cancellationToken));
+                    if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                        !document.RootElement.TryGetProperty("id", out var idElement) ||
+                        idElement.ValueKind != JsonValueKind.String ||
+                        !Guid.TryParse(idElement.GetString(), out var emailId))
+                    {
+                        throw new InvalidOperationException("Resend returned success without a valid email ID.");
+                    }
+
+                    _logger.LogInformation(
+                        "Email accepted by Resend. Type: {MessageType}, UserId: {UserId}, RequestId: {RequestId}, EmailId: {EmailId}",
+                        messageType, userId, idempotencyKey, emailId);
+                    return;
+                }
+
+                // Log only a known error classification, never the raw provider body
+                // (it can include email addresses or other sensitive values).
+                var errorName = await ReadErrorNameAsync(response, cancellationToken);
+                var transient = status == 408 || status >= 500 ||
+                    (status == 429 && errorName == "rate_limit_exceeded") ||
+                    (status == 409 && errorName == "concurrent_idempotent_requests");
+
+                retryDelay = response.Headers.RetryAfter?.Delta ??
+                    (response.Headers.RetryAfter?.Date is DateTimeOffset retryAt
+                        ? retryAt - DateTimeOffset.UtcNow
+                        : TimeSpan.FromSeconds(1));
+                if (retryDelay < TimeSpan.FromSeconds(1))
+                    retryDelay = TimeSpan.FromSeconds(1);
+
+                _logger.LogWarning(
+                    "Resend rejected email. Type: {MessageType}, UserId: {UserId}, RequestId: {RequestId}, HTTP: {StatusCode}, Error: {ErrorName}",
+                    messageType, userId, idempotencyKey, status, errorName);
+
+                if (!transient || attempt == maxAttempts || retryDelay > TimeSpan.FromSeconds(3))
+                {
+                    throw new InvalidOperationException($"Resend rejected email (HTTP {status}, {errorName}).");
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("Resend request timed out. Type: {MessageType}, RequestId: {RequestId}, Attempt: {Attempt}",
+                    messageType, idempotencyKey, attempt);
+                if (attempt == maxAttempts)
+                    throw new TimeoutException("Resend request timed out; delivery status is unknown.");
+                retryDelay = TimeSpan.FromSeconds(1);
+            }
+            catch (HttpRequestException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogWarning("Resend transport error. Type: {MessageType}, RequestId: {RequestId}, Attempt: {Attempt}",
+                    messageType, idempotencyKey, attempt);
+                if (attempt == maxAttempts)
+                    throw new InvalidOperationException("Resend transport error; delivery status is unknown.");
+                retryDelay = TimeSpan.FromSeconds(1);
+            }
+
+            await Task.Delay(retryDelay, cancellationToken);
+        }
+    }
+
+    private static async Task<string> ReadErrorNameAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                await response.Content.ReadAsStringAsync(cancellationToken));
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("name", out var name) &&
+                name.ValueKind == JsonValueKind.String)
+            {
+                return name.GetString() switch
+                {
+                    "validation_error" => "validation_error",
+                    "missing_api_key" => "missing_api_key",
+                    "invalid_api_key" => "invalid_api_key",
+                    "restricted_api_key" => "restricted_api_key",
+                    "suspended_api_key" => "suspended_api_key",
+                    "invalid_permission" => "invalid_permission",
+                    "rate_limit_exceeded" => "rate_limit_exceeded",
+                    "daily_quota_exceeded" => "daily_quota_exceeded",
+                    "monthly_quota_exceeded" => "monthly_quota_exceeded",
+                    "invalid_idempotency_key" => "invalid_idempotency_key",
+                    "invalid_idempotent_request" => "invalid_idempotent_request",
+                    "concurrent_idempotent_requests" => "concurrent_idempotent_requests",
+                    "internal_server_error" => "internal_server_error",
+                    "application_error" => "application_error",
+                    "not_found" => "not_found",
+                    _ => "unknown_error"
+                };
+            }
+        }
+        catch (JsonException)
+        {
+            // Some upstream failures return non-JSON responses.
         }
 
-        await client.SendAsync(
-            message,
-            cancellationToken);
-
-        await client.DisconnectAsync(
-            true,
-            cancellationToken);
+        return "unknown_error";
     }
 }
