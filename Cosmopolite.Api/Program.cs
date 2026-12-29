@@ -16,6 +16,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Net;
 
+using Cosmopolite.Api.Infrastructure.HealthChecks;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+
 var builder = WebApplication.CreateBuilder(args);
 
 var useReverseProxy = builder.Configuration
@@ -74,7 +77,11 @@ builder.Services.AddHealthChecks()
     .AddCheck(
         "api",
         () => HealthCheckResult.Healthy(),
-        tags: new[] { "live" });
+        tags: new[] { "live", "ready" })
+    .AddCheck<MariaDbHealthCheck>(
+        "mariadb",
+        tags: new[] { "ready" },
+        timeout: TimeSpan.FromSeconds(5));
 
 builder.Services.AddLocalization(options =>
 {
@@ -108,12 +115,20 @@ var connectionString = builder.Configuration
     .GetConnectionString("MariaDb")
     ?? throw new InvalidOperationException("MariaDb connection string not found");
     
+var mariaDbVersion = builder.Configuration[
+    "Database:ServerVersion"];
+
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
+    var serverVersion =
+        string.IsNullOrWhiteSpace(mariaDbVersion)
+            ? ServerVersion.AutoDetect(connectionString)
+            : new MariaDbServerVersion(
+                Version.Parse(mariaDbVersion));
+
     options.UseMySql(
         connectionString,
-        ServerVersion.AutoDetect(connectionString)
-    );
+        serverVersion);
 });
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
@@ -262,7 +277,16 @@ builder.Services.AddAuthentication(options =>
     };
 });
 builder.Services.AddAuthorization();
-builder.Services.AddTransient<SmtpConfirmationEmailSender>();
+builder.Services.AddHttpClient<IConfirmationEmailSender, ResendConfirmationEmailSender>(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.MaxResponseContentBufferSize = 64 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    })
+    .RedactLoggedHeaders(new[] { "Authorization", "Idempotency-Key" });
 builder.Services.AddSingleton<EmailVerificationTokenService>();
 builder.Services.AddSingleton<RegistrationRecoveryTokenService>();
 builder.Services.AddScoped<RegistrationRecoveryService>();
@@ -381,7 +405,22 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapHealthChecks("/health/live")
+app.MapHealthChecks(
+        "/health/live",
+        new HealthCheckOptions
+        {
+            Predicate = check =>
+                check.Tags.Contains("live")
+        })
+    .AllowAnonymous();
+
+app.MapHealthChecks(
+        "/health/ready",
+        new HealthCheckOptions
+        {
+            Predicate = check =>
+                check.Tags.Contains("ready")
+        })
     .AllowAnonymous();
 
 app.MapControllers();

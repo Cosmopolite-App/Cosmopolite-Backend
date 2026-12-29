@@ -21,7 +21,7 @@ public sealed class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly AppDbContext _dbContext;
-    private readonly SmtpConfirmationEmailSender _emailSender;
+    private readonly IConfirmationEmailSender _emailSender;
     private readonly ILogger<AuthController> _logger;
     private readonly EmailVerificationTokenService _verificationTokenService;
     private readonly RegistrationRecoveryService _registrationRecoveryService;
@@ -31,7 +31,7 @@ public sealed class AuthController : ControllerBase
     public AuthController(
         UserManager<ApplicationUser> userManager,
         AppDbContext dbContext,
-        SmtpConfirmationEmailSender emailSender,
+        IConfirmationEmailSender emailSender,
         ILogger<AuthController> logger,
         EmailVerificationTokenService verificationTokenService,
         RegistrationRecoveryService registrationRecoveryService,
