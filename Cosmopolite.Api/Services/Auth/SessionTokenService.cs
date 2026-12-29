@@ -98,112 +98,89 @@ public sealed class SessionTokenService(
     }
 
     
-    public async Task<SessionTokens?> RotateAsync(
-        string? rawToken,
-        CancellationToken ct = default)
+    
+public async Task<SessionTokens?> RotateAsync(
+    string? rawToken,
+    CancellationToken ct = default)
+{
+    if (string.IsNullOrWhiteSpace(rawToken) ||
+        rawToken.Length != 97 ||
+        rawToken[32] != '.' ||
+        !Guid.TryParseExact(
+            rawToken[..32], "N", out var userId))
     {
-        if (string.IsNullOrWhiteSpace(rawToken) ||
-            rawToken.Length != 97 ||
-            rawToken[32] != '.' ||
-            !Guid.TryParseExact(
-                rawToken[..32], "N", out var userId))
-        {
-            return null;
-        }
+        return null;
+    }
 
-        var user = await users.FindByIdAsync(
-            userId.ToString());
+    var user = await users.FindByIdAsync(
+        userId.ToString());
 
-        if (user is null ||
-            user.DeletedAtUtc is not null ||
-            !user.EmailConfirmed ||
-            string.IsNullOrEmpty(user.SecurityStamp))
-        {
-            return null;
-        }
+    if (user is null ||
+        user.DeletedAtUtc is not null ||
+        !user.EmailConfirmed ||
+        string.IsNullOrEmpty(user.SecurityStamp))
+    {
+        return null;
+    }
 
-        var hash = HashToken(
-            rawToken, user.SecurityStamp);
+    var hash = HashToken(
+        rawToken,
+        user.SecurityStamp);
 
-        var current = await db.RefreshTokens
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.TokenHash == hash &&
-                     x.UserId == user.Id,
-                ct);
+    var initialToken = await db.RefreshTokens
+        .AsNoTracking()
+        .SingleOrDefaultAsync(
+            x => x.TokenHash == hash &&
+                 x.UserId == user.Id,
+            ct);
 
-        if (current is null)
-            return null;
+    if (initialToken is null)
+        return null;
 
-        var now = DateTime.UtcNow;
+    await using var transaction =
+        await db.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, ct);
 
-        var (newRaw, replacement) = CreateRefreshToken(
-            user,
-            current.TokenFamilyId,
-            now);
+    var now = DateTime.UtcNow;
 
-        await using var transaction =
-            await db.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted, ct);
-        
-        var sessionUpdated = await db.UserSessions
-            .Where(x =>
-                x.Id == current.TokenFamilyId &&
-                x.UserId == user.Id &&
-                x.RevokedAtUtc == null &&
-                x.ExpiresAtUtc > now)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(
-                    x => x.LastActivityAtUtc, now)
-                .SetProperty(
-                    x => x.ExpiresAtUtc,
-                    replacement.ExpiresAtUtc), ct);
+    // Acquire a write lock on the session.
+    var sessionUpdated = await db.UserSessions
+        .Where(x =>
+            x.Id == initialToken.TokenFamilyId &&
+            x.UserId == user.Id &&
+            x.RevokedAtUtc == null &&
+            x.ExpiresAtUtc > now)
+        .ExecuteUpdateAsync(setters => setters
+            .SetProperty(
+                x => x.LastActivityAtUtc,
+                now), ct);
 
-        if (sessionUpdated != 1)
-        {
-            await transaction.RollbackAsync(ct);
-            return null;
-        }
-        
-        if (current.RevokedAtUtc is not null)
-        {
-            if (current.ReplacedByTokenId is not null)
-            {
-                await RevokeFamilyAsync(
-                    current.TokenFamilyId,
-                    now,
-                    ct);
+    if (sessionUpdated != 1)
+    {
+        await transaction.RollbackAsync(ct);
+        return null;
+    }
 
-                await transaction.CommitAsync(ct);
-            }
-            else
-            {
-                await transaction.RollbackAsync(ct);
-            }
+    now = DateTime.UtcNow;
 
-            return null;
-        }
+    // Read the token again after acquiring the lock.
+    var current = await db.RefreshTokens
+        .AsNoTracking()
+        .SingleOrDefaultAsync(
+            x => x.Id == initialToken.Id &&
+                 x.UserId == user.Id,
+            ct);
 
-        if (current.ExpiresAtUtc <= now)
-        {
-            await transaction.RollbackAsync(ct);
-            return null;
-        }
-        
-        var affected = await db.RefreshTokens
-            .Where(x =>
-                x.Id == current.Id &&
-                x.RevokedAtUtc == null &&
-                x.ExpiresAtUtc > now)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(
-                    x => x.RevokedAtUtc,
-                    (DateTime?)now)
-                .SetProperty(
-                    x => x.ReplacedByTokenId,
-                    (Guid?)replacement.Id), ct);
+    if (current is null)
+    {
+        await transaction.RollbackAsync(ct);
+        return null;
+    }
 
-        if (affected != 1)
+    // Detect reuse of an already rotated token.
+    if (current.RevokedAtUtc is not null)
+    {
+        if (current.ReplacedByTokenId is not null)
         {
             await RevokeFamilyAsync(
                 current.TokenFamilyId,
@@ -211,20 +188,97 @@ public sealed class SessionTokenService(
                 ct);
 
             await transaction.CommitAsync(ct);
-
-            return null;
+        }
+        else
+        {
+            await transaction.RollbackAsync(ct);
         }
 
-        db.RefreshTokens.Add(replacement);
+        return null;
+    }
 
-        await db.SaveChangesAsync(ct);
+    if (current.ExpiresAtUtc <= now)
+    {
+        await transaction.RollbackAsync(ct);
+        return null;
+    }
+
+    var sessionIsActive = await db.UserSessions
+        .AsNoTracking()
+        .AnyAsync(x =>
+            x.Id == current.TokenFamilyId &&
+            x.UserId == user.Id &&
+            x.RevokedAtUtc == null &&
+            x.ExpiresAtUtc > now,
+            ct);
+
+    if (!sessionIsActive)
+    {
+        await transaction.RollbackAsync(ct);
+        return null;
+    }
+
+    var (newRaw, replacement) =
+        CreateRefreshToken(
+            user,
+            current.TokenFamilyId,
+            now);
+
+    var affected = await db.RefreshTokens
+        .Where(x =>
+            x.Id == current.Id &&
+            x.UserId == user.Id &&
+            x.RevokedAtUtc == null &&
+            x.ExpiresAtUtc > now)
+        .ExecuteUpdateAsync(setters => setters
+            .SetProperty(
+                x => x.RevokedAtUtc,
+                (DateTime?)now)
+            .SetProperty(
+                x => x.ReplacedByTokenId,
+                (Guid?)replacement.Id),
+            ct);
+
+    if (affected != 1)
+    {
+        await RevokeFamilyAsync(
+            current.TokenFamilyId,
+            now,
+            ct);
+
         await transaction.CommitAsync(ct);
 
-        return await BuildResponseAsync(
-            user,
-            newRaw,
-            current.TokenFamilyId);
+        return null;
     }
+
+    db.RefreshTokens.Add(replacement);
+
+    await db.UserSessions
+        .Where(x =>
+            x.Id == current.TokenFamilyId &&
+            x.UserId == user.Id)
+        .ExecuteUpdateAsync(setters => setters
+            .SetProperty(
+                x => x.LastActivityAtUtc,
+                now)
+            .SetProperty(
+                x => x.ExpiresAtUtc,
+                replacement.ExpiresAtUtc),
+            ct);
+
+    await db.SaveChangesAsync(ct);
+
+    // Build the response before committing rotation.
+    var response = await BuildResponseAsync(
+        user,
+        newRaw,
+        current.TokenFamilyId);
+
+    await transaction.CommitAsync(ct);
+
+    return response;
+}
+
     
     public async Task RevokeSessionAsync(
         string? rawToken,

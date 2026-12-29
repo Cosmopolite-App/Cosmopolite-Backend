@@ -12,7 +12,36 @@ using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.DataProtection;
 
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Net;
+
 var builder = WebApplication.CreateBuilder(args);
+
+var useReverseProxy = builder.Configuration
+    .GetValue<bool>("ReverseProxy:Enabled");
+
+if (useReverseProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(
+        options =>
+        {
+            options.ForwardedHeaders =
+                ForwardedHeaders.XForwardedFor |
+                ForwardedHeaders.XForwardedProto;
+
+            options.ForwardLimit = 1;
+
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+
+            options.KnownProxies.Add(IPAddress.Loopback);
+            options.KnownProxies.Add(IPAddress.IPv6Loopback);
+
+            options.ForwardedForHeaderName =
+                "CF-Connecting-IP";
+        });
+}
 
 var dataProtection = builder.Services
     .AddDataProtection()
@@ -41,6 +70,12 @@ else if (builder.Environment.IsProduction())
 }
 
 builder.Services.AddControllers();
+builder.Services.AddHealthChecks()
+    .AddCheck(
+        "api",
+        () => HealthCheckResult.Healthy(),
+        tags: new[] { "live" });
+
 builder.Services.AddLocalization(options =>
 {
     options.ResourcesPath = "Resources";
@@ -130,7 +165,7 @@ builder.Services.AddAuthentication(options =>
 
             if (!authorization.StartsWith(
                     "Bearer ",
-                    StringComparison.Ordinal))
+                    StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -322,20 +357,32 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+if (useReverseProxy)
+{
+    app.UseForwardedHeaders();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+if (!useReverseProxy)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseRequestLocalization();
 
 app.UseRouting();
+
 app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapHealthChecks("/health/live")
+    .AllowAnonymous();
 
 app.MapControllers();
 
