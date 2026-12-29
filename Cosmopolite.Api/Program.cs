@@ -16,6 +16,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Net;
 
+using Cosmopolite.Api.Infrastructure.HealthChecks;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+
 var builder = WebApplication.CreateBuilder(args);
 
 var useReverseProxy = builder.Configuration
@@ -74,7 +77,11 @@ builder.Services.AddHealthChecks()
     .AddCheck(
         "api",
         () => HealthCheckResult.Healthy(),
-        tags: new[] { "live" });
+        tags: new[] { "live", "ready" })
+    .AddCheck<MariaDbHealthCheck>(
+        "mariadb",
+        tags: new[] { "ready" },
+        timeout: TimeSpan.FromSeconds(5));
 
 builder.Services.AddLocalization(options =>
 {
@@ -381,7 +388,22 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapHealthChecks("/health/live")
+app.MapHealthChecks(
+        "/health/live",
+        new HealthCheckOptions
+        {
+            Predicate = check =>
+                check.Tags.Contains("live")
+        })
+    .AllowAnonymous();
+
+app.MapHealthChecks(
+        "/health/ready",
+        new HealthCheckOptions
+        {
+            Predicate = check =>
+                check.Tags.Contains("ready")
+        })
     .AllowAnonymous();
 
 app.MapControllers();
