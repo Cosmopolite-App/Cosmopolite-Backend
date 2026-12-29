@@ -305,15 +305,55 @@ public sealed class SmtpConfirmationEmailSender
                    ?? throw new InvalidOperationException(
                        "No SMTP host configured.");
 
-        var port = smtp.GetValue<int>("Port");
+        var port = smtp.GetValue<int>("Port", 587);
 
-        using var client = new SmtpClient();
-        
+        var username = smtp["Username"];
+        var password = smtp["Password"];
+
+        var security = smtp.GetValue(
+            "Security",
+            SecureSocketOptions.StartTls);
+
+        if (security != SecureSocketOptions.StartTls &&
+            security != SecureSocketOptions.SslOnConnect &&
+            security != SecureSocketOptions.None)
+        {
+            throw new InvalidOperationException(
+                "Unsupported SMTP security mode.");
+        }
+
+        if (string.IsNullOrWhiteSpace(username) !=
+            string.IsNullOrWhiteSpace(password))
+        {
+            throw new InvalidOperationException(
+                "Incomplete SMTP credentials.");
+        }
+
+        if (security == SecureSocketOptions.None &&
+            !string.IsNullOrWhiteSpace(username))
+        {
+            throw new InvalidOperationException(
+                "SMTP authentication requires encryption.");
+        }
+
+        using var client = new SmtpClient
+        {
+            Timeout = 15000
+        };
+
         await client.ConnectAsync(
             host,
             port,
-            SecureSocketOptions.None,
+            security,
             cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            await client.AuthenticateAsync(
+                username,
+                password!,
+                cancellationToken);
+        }
 
         await client.SendAsync(
             message,
