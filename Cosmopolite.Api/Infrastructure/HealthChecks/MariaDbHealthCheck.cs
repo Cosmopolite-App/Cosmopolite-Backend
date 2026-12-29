@@ -1,4 +1,5 @@
 using Cosmopolite.Api.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Cosmopolite.Api.Infrastructure.HealthChecks;
@@ -18,13 +19,24 @@ public sealed class MariaDbHealthCheck(
             var db = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            var canConnect = await db.Database
-                .CanConnectAsync(cancellationToken);
-
-            return canConnect
-                ? HealthCheckResult.Healthy()
-                : HealthCheckResult.Unhealthy(
+            if (!await db.Database.CanConnectAsync(
+                    cancellationToken))
+            {
+                return HealthCheckResult.Unhealthy(
                     "Database unavailable.");
+            }
+
+            var pendingMigrations = await db.Database
+                .GetPendingMigrationsAsync(
+                    cancellationToken);
+
+            if (pendingMigrations.Any())
+            {
+                return HealthCheckResult.Unhealthy(
+                    "Database migrations are pending.");
+            }
+
+            return HealthCheckResult.Healthy();
         }
         catch (OperationCanceledException)
             when (cancellationToken.IsCancellationRequested)
@@ -34,7 +46,7 @@ public sealed class MariaDbHealthCheck(
         catch (Exception exception)
         {
             return HealthCheckResult.Unhealthy(
-                "Database unavailable.",
+                "Database health check failed.",
                 exception);
         }
     }

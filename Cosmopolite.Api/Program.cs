@@ -115,12 +115,20 @@ var connectionString = builder.Configuration
     .GetConnectionString("MariaDb")
     ?? throw new InvalidOperationException("MariaDb connection string not found");
     
+var mariaDbVersion = builder.Configuration[
+    "Database:ServerVersion"];
+
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
+    var serverVersion =
+        string.IsNullOrWhiteSpace(mariaDbVersion)
+            ? ServerVersion.AutoDetect(connectionString)
+            : new MariaDbServerVersion(
+                Version.Parse(mariaDbVersion));
+
     options.UseMySql(
         connectionString,
-        ServerVersion.AutoDetect(connectionString)
-    );
+        serverVersion);
 });
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
